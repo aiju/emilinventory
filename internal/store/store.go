@@ -263,6 +263,15 @@ CREATE TABLE settings (
 	value TEXT NOT NULL
 );
 `,
+	// 3: separate ID ranges for containers (10000-10999) and items (11000-).
+	// Existing databases continue after the highest ID already used in each
+	// range, so no ID is ever handed out twice.
+	`
+INSERT INTO meta (key, value) VALUES
+	('next_container_id', CAST(max(10000, coalesce((SELECT max(id) FROM items WHERE id < 11000), 9999) + 1) AS TEXT)),
+	('next_item_id', CAST(max(11000, coalesce((SELECT max(id) FROM items WHERE id >= 11000), 10999) + 1) AS TEXT));
+DELETE FROM meta WHERE key = 'next_id';
+`,
 }
 
 // Backup writes a consistent snapshot of the database to path.

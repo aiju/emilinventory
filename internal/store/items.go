@@ -18,6 +18,14 @@ const (
 
 	MinID = 10000
 	MaxID = 99999
+
+	// Containers get IDs from their own range so they end up with tidy
+	// numbers (10012 rather than 14387). It's a convention, not a rule:
+	// once the range is used up containers continue in the item range,
+	// and changing a thing's kind keeps its ID.
+	ContainerMinID = 10000
+	ContainerMaxID = 10999
+	ItemMinID      = 11000
 )
 
 type Barcode struct {
@@ -398,20 +406,39 @@ func checkParent(ctx context.Context, q querier, id int64, parent *int64) error 
 	return nil
 }
 
-func allocID(ctx context.Context, tx querier) (int64, error) {
-	var v string
-	if err := tx.QueryRowContext(ctx, "SELECT value FROM meta WHERE key = 'next_id'").Scan(&v); err != nil {
-		return 0, err
+// allocID hands out the next unused ID for a new thing of the given kind.
+func allocID(ctx context.Context, tx querier, kind string) (int64, error) {
+	if kind == KindContainer {
+		id, err := nextFromCounter(ctx, tx, "next_container_id")
+		if err != nil {
+			return 0, err
+		}
+		if id <= ContainerMaxID {
+			return id, bumpCounter(ctx, tx, "next_container_id", id+1)
+		}
+		// Container range used up: fall through to the item range.
 	}
-	id, err := strconv.ParseInt(v, 10, 64)
+	id, err := nextFromCounter(ctx, tx, "next_item_id")
 	if err != nil {
 		return 0, err
 	}
 	if id > MaxID {
 		return 0, fmt.Errorf("out of item IDs")
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE meta SET value = ? WHERE key = 'next_id'", strconv.FormatInt(id+1, 10))
-	return id, err
+	return id, bumpCounter(ctx, tx, "next_item_id", id+1)
+}
+
+func nextFromCounter(ctx context.Context, tx querier, key string) (int64, error) {
+	var v string
+	if err := tx.QueryRowContext(ctx, "SELECT value FROM meta WHERE key = ?", key).Scan(&v); err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(v, 10, 64)
+}
+
+func bumpCounter(ctx context.Context, tx querier, key string, next int64) error {
+	_, err := tx.ExecContext(ctx, "UPDATE meta SET value = ? WHERE key = ?", strconv.FormatInt(next, 10), key)
+	return err
 }
 
 func updateFTS(ctx context.Context, tx querier, id int64, fields map[string]any, live bool) error {
@@ -479,7 +506,7 @@ func (s *Store) Create(ctx context.Context, actor string, in NewItem) (*Item, er
 		if err := checkParent(ctx, tx, 0, in.ParentID); err != nil {
 			return err
 		}
-		if id, err = allocID(ctx, tx); err != nil {
+		if id, err = allocID(ctx, tx, in.Kind); err != nil {
 			return err
 		}
 		now := s.nowMs()

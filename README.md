@@ -1,6 +1,7 @@
 # emilinventory
 
-A small home inventory. Every thing gets a 5-digit ID (from 10000, never reused) and
+A small home inventory. Every thing gets a 5-digit ID (never reused; containers get tidy
+numbers from 10000–10999, items start at 11000) and
 can live inside a container, which is itself a thing, so nesting goes as deep as you like.
 Things can be found by searching, by scanning their QR label, or by scanning the barcode
 already printed on them (EAN/UPC/ISBN…).

@@ -34,15 +34,74 @@ func TestIDsSequentialNeverReused(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	a := mk(t, s, KindItem, "a", nil)
-	if a.ID != 10000 {
-		t.Fatalf("first id = %d", a.ID)
+	if a.ID != 11000 {
+		t.Fatalf("first item id = %d", a.ID)
 	}
 	if err := s.Delete(ctx, "test", a.ID, DeleteOnly); err != nil {
 		t.Fatal(err)
 	}
 	b := mk(t, s, KindItem, "b", nil)
-	if b.ID != 10001 {
-		t.Fatalf("second id = %d", b.ID)
+	if b.ID != 11001 {
+		t.Fatalf("second item id = %d", b.ID)
+	}
+}
+
+func TestContainerIDRange(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	c1 := mk(t, s, KindContainer, "Room", nil)
+	i1 := mk(t, s, KindItem, "Thing", &c1.ID)
+	c2 := mk(t, s, KindContainer, "Box", &c1.ID)
+	if c1.ID != 10000 || c2.ID != 10001 || i1.ID != 11000 {
+		t.Fatalf("ids: containers %d %d, item %d", c1.ID, c2.ID, i1.ID)
+	}
+	// Changing the kind keeps the ID.
+	k := KindContainer
+	it, err := s.Update(ctx, "t", i1.ID, Patch{Kind: &k})
+	if err != nil || it.ID != 11000 {
+		t.Fatalf("kind change: %v %d", err, it.ID)
+	}
+	// Once the container range is used up, containers continue in the item range.
+	if _, err := s.db.Exec("UPDATE meta SET value = '10999' WHERE key = 'next_container_id'"); err != nil {
+		t.Fatal(err)
+	}
+	last := mk(t, s, KindContainer, "Last", nil)
+	over := mk(t, s, KindContainer, "Overflow", nil)
+	next := mk(t, s, KindItem, "Next", nil)
+	if last.ID != 10999 || over.ID != 11001 || next.ID != 11002 {
+		t.Fatalf("overflow: %d %d %d", last.ID, over.ID, next.ID)
+	}
+}
+
+func TestIDMigrationFromSharedCounter(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Recreate a v2 database where items and containers shared one counter.
+	for _, q := range []string{
+		"INSERT INTO items (id, kind, data, created_at, updated_at) VALUES (10000, 'container', '{\"name\":\"a\"}', 0, 0)",
+		"INSERT INTO items (id, kind, data, created_at, updated_at) VALUES (10001, 'item', '{\"name\":\"b\"}', 0, 0)",
+		"INSERT INTO items (id, kind, data, created_at, updated_at) VALUES (10002, 'item', '{\"name\":\"c\"}', 0, 0)",
+		"DELETE FROM meta",
+		"INSERT INTO meta (key, value) VALUES ('next_id', '10003')",
+		"PRAGMA user_version = 2",
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	s.Close()
+	s, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := mk(t, s, KindContainer, "c", nil)
+	i := mk(t, s, KindItem, "i", nil)
+	if c.ID != 10003 || i.ID != 11000 {
+		t.Fatalf("after migration: container %d, item %d", c.ID, i.ID)
 	}
 }
 
@@ -329,7 +388,7 @@ func TestReopenKeepsData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if it, err := s.Get(context.Background(), 10000); err != nil || it.Name() != "x" {
+	if it, err := s.Get(context.Background(), 11000); err != nil || it.Name() != "x" {
 		t.Fatal(err)
 	}
 }

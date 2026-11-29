@@ -26,7 +26,7 @@ type Server struct {
 	Version string
 }
 
-const instructions = `This is a home inventory. Every thing has a 5-digit ID (10000-99999). Things are either items or containers; containers hold items and other containers (rooms, shelves, boxes, bags...), so every thing has a location path like "Flat › Office › Shelf 2 › Blue box".
+const instructions = `This is a home inventory. Every thing has a 5-digit ID: containers usually 10000-10999, items 11000 and up. Things are either items or containers; containers hold items and other containers (rooms, shelves, boxes, bags...), so every thing has a location path like "Flat › Office › Shelf 2 › Blue box".
 
 The most common question is "where is my X?": use search_items (it matches parts of words in names, descriptions and notes) and answer with the location path. If nothing matches, try shorter or alternative words before concluding it isn't recorded.
 
