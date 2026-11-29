@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -53,7 +55,7 @@ flags (or environment variables):
 
 func main() {
 	dataDir := flag.String("data", env("EMILINV_DATA", "./data"), "data directory (EMILINV_DATA)")
-	listen := flag.String("listen", env("EMILINV_LISTEN", "127.0.0.1:8080"), "listen address (EMILINV_LISTEN)")
+	listen := flag.String("listen", env("EMILINV_LISTEN", "localhost:8080"), "listen address; \"localhost:PORT\" means both 127.0.0.1 and [::1] (EMILINV_LISTEN)")
 	baseURL := flag.String("base-url", env("EMILINV_BASE_URL", "http://localhost:8080"), "public URL of the app (EMILINV_BASE_URL)")
 	flag.Usage = usage
 	flag.Parse()
@@ -168,7 +170,6 @@ func serve(dataDir, listen, baseURL string) error {
 	mux.Handle("GET /", spa(web.Dist()))
 
 	srv := &http.Server{
-		Addr:              listen,
 		Handler:           securityHeaders(logRequests(mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
@@ -182,10 +183,15 @@ func serve(dataDir, listen, baseURL string) error {
 		}
 	}()
 
+	ln, err := listenAll(listen)
+	if err != nil {
+		return err
+	}
+	log.Printf("emilinventory %s listening on %s (%s)", version, ln.Addr(), baseURL)
+
 	errc := make(chan error, 1)
 	go func() {
-		log.Printf("emilinventory %s listening on %s (%s)", version, listen, baseURL)
-		errc <- srv.ListenAndServe()
+		errc <- srv.Serve(ln)
 	}()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -201,6 +207,89 @@ func serve(dataDir, listen, baseURL string) error {
 		return err
 	}
 	return nil
+}
+
+// listenAll listens on addr. "localhost:PORT" listens on both the IPv4
+// and IPv6 loopback addresses: browsers on macOS try ::1 first, and if
+// another program holds [::1]:PORT they'd silently talk to that instead.
+func listenAll(addr string) (net.Listener, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	if host != "localhost" {
+		return net.Listen("tcp", addr)
+	}
+	l4, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", port))
+	if err != nil {
+		return nil, err
+	}
+	l6, err := net.Listen("tcp6", net.JoinHostPort("::1", port))
+	if err != nil {
+		var se *os.SyscallError
+		if errors.As(err, &se) && errors.Is(se.Err, syscall.EADDRINUSE) {
+			l4.Close()
+			return nil, fmt.Errorf("[::1]:%s is already used by another program (find it with: sudo lsof -nP -iTCP:%s): %w", port, port, err)
+		}
+		// No IPv6 on this machine: IPv4 alone is fine.
+		return l4, nil
+	}
+	return &multiListener{ls: []net.Listener{l4, l6}, conns: make(chan net.Conn), errs: make(chan error, 2)}, nil
+}
+
+type multiListener struct {
+	ls    []net.Listener
+	conns chan net.Conn
+	errs  chan error
+	once  sync.Once
+}
+
+func (m *multiListener) start() {
+	for _, l := range m.ls {
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					m.errs <- err
+					return
+				}
+				m.conns <- c
+			}
+		}()
+	}
+}
+
+func (m *multiListener) Accept() (net.Conn, error) {
+	m.once.Do(m.start)
+	select {
+	case c := <-m.conns:
+		return c, nil
+	case err := <-m.errs:
+		return nil, err
+	}
+}
+
+func (m *multiListener) Close() error {
+	var first error
+	for _, l := range m.ls {
+		if err := l.Close(); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func (m *multiListener) Addr() net.Addr { return multiAddr{m.ls} }
+
+type multiAddr struct{ ls []net.Listener }
+
+func (multiAddr) Network() string { return "tcp" }
+func (a multiAddr) String() string {
+	var s []string
+	for _, l := range a.ls {
+		s = append(s, l.Addr().String())
+	}
+	return strings.Join(s, " + ")
 }
 
 // spa serves the frontend: real files where they exist, index.html otherwise.
