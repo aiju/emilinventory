@@ -218,8 +218,12 @@ export class Scanner {
     this.status.camera = this.track.label;
     this.status.zoomRange = caps.zoom ? [caps.zoom.min, caps.zoom.max] : null;
     this.status.torch = "torch" in caps ? false : null;
-    const z = saved<Record<string, number>>(ZOOM_KEY)?.[this.track.label];
-    if (z && this.status.zoomRange) await this.setZoom(z, false);
+    // On iPhone multi-lens cameras zoom 1 is the ultra-wide view; 2x is the
+    // main camera's view, so codes look big while the phone is far enough
+    // away to focus. That's the default unless the user picked something else.
+    let z = saved<Record<string, number>>(ZOOM_KEY)?.[this.track.label];
+    if (!z && /back (triple|dual wide|dual) camera/i.test(this.track.label)) z = 2;
+    if (z && this.status.zoomRange && this.status.zoomRange[1] >= z) await this.setZoom(z, false);
     this.readSettings();
     this.schedule(0);
   }
