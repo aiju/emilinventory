@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -39,12 +41,47 @@ func (s *Server) Handler() http.Handler {
 	s.addTools(srv)
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
 		SessionTimeout: 30 * time.Minute,
+		// The SDK's own DNS rebinding check rejects every request that
+		// reaches us on 127.0.0.1 with a non-localhost Host header, i.e.
+		// everything coming through a reverse proxy or Tailscale. We check
+		// the Host against our configured address instead.
+		DisableLocalhostProtection: true,
 	})
 	base := strings.TrimRight(s.BaseURL, "/")
-	return auth.RequireBearerToken(s.verify, &auth.RequireBearerTokenOptions{
+	return s.checkHost(auth.RequireBearerToken(s.verify, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL:    base + "/.well-known/oauth-protected-resource/mcp",
 		AllowMissingExpiration: true,
-	})(h)
+	})(h))
+}
+
+func isLoopbackName(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// checkHost only lets through requests addressed to our public host name or
+// a loopback name. (DNS rebinding attacks use the attacker's own domain.)
+func (s *Server) checkHost(next http.Handler) http.Handler {
+	u, err := url.Parse(s.BaseURL)
+	if err != nil {
+		panic(err)
+	}
+	want := u.Hostname()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(r.Host); err == nil {
+			host = h
+		}
+		host = strings.TrimSuffix(strings.ToLower(host), ".")
+		if host != strings.ToLower(want) && !isLoopbackName(host) {
+			http.Error(w, fmt.Sprintf("Forbidden: this server is %s, not %q", want, r.Host), http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) verify(ctx context.Context, token string, r *http.Request) (*auth.TokenInfo, error) {
