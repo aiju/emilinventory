@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, ApiError, name, type Item } from "../lib/api";
+  import { api, ApiError, icon, iconWide, name, type Item } from "../lib/api";
   import { navigate } from "../lib/router.svelte";
   import { app, errorToast, toast } from "../lib/state.svelte";
   import { tint } from "../lib/tint";
@@ -149,7 +149,10 @@
         <span class="id-chip big">{item.id}</span>
       </div>
       {#if !editing}
-        <h1 class="title">{name(item)}</h1>
+        <h1 class="title">
+          {#if icon(item)}<span class="emoji" class:wide={iconWide(item)}>{icon(item)}</span>{/if}
+          {name(item)}
+        </h1>
         <p class="kind">
           {#if isContainer}
             <Icon name="box" size={15} /> Container · {plural(item.child_count, "thing")} inside
@@ -193,7 +196,7 @@
         </div>
       {/if}
 
-      {#each fields.filter((f) => f.key !== "name") as f (f.key)}
+      {#each fields.filter((f) => f.key !== "name" && f.type !== "icon") as f (f.key)}
         {#if text(item.fields[f.key])}
           <div class="section prop">
             <h2>{f.label}</h2>
@@ -299,6 +302,23 @@
     margin-top: 0.6rem;
     font-size: 1.85rem;
     overflow-wrap: anywhere;
+  }
+  .title .emoji {
+    display: inline-grid;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    margin-right: 0.3rem;
+    border-radius: 12px;
+    background: var(--surface);
+    font-size: 1.6rem;
+    vertical-align: -0.45rem;
+    white-space: nowrap;
+  }
+  .title .emoji.wide {
+    width: auto;
+    padding: 0 0.45rem;
+    font-size: 1.2rem;
   }
   .kind {
     display: flex;

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // FieldType controls validation and how the UI renders a field.
@@ -13,6 +15,7 @@ const (
 	FieldText     FieldType = "text"     // single line
 	FieldLongText FieldType = "longtext" // multi line
 	FieldNumber   FieldType = "number"
+	FieldIcon     FieldType = "icon" // a single emoji or character (or two)
 )
 
 // Field describes one user-editable item field.
@@ -32,6 +35,8 @@ type Field struct {
 
 var Fields = []Field{
 	{Key: "name", Label: "Name", Type: FieldText, Required: true, Searchable: true},
+	{Key: "icon", Label: "Icon", Type: FieldIcon,
+		Hint: "An emoji or a character, e.g. 🔧 or 台"},
 	{Key: "description", Label: "Description", Type: FieldLongText, Searchable: true,
 		Hint: "What it is"},
 	{Key: "notes", Label: "Notes", Type: FieldLongText, Searchable: true,
@@ -66,6 +71,21 @@ func normalizeField(f Field, v any) (any, error) {
 		}
 		if s == "" {
 			return nil, nil
+		}
+		return s, nil
+	case FieldIcon:
+		s, ok := v.(string)
+		if !ok {
+			return nil, invalidf("field %q must be a string", f.Key)
+		}
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return nil, nil
+		}
+		// Emoji can be several code points (skin tones, ZWJ sequences,
+		// flags), so this is a loose limit; the UI keeps it to 2 characters.
+		if strings.ContainsFunc(s, unicode.IsSpace) || utf8.RuneCountInString(s) > 12 || len(s) > 48 {
+			return nil, invalidf("the icon should be a single emoji or character")
 		}
 		return s, nil
 	case FieldNumber:

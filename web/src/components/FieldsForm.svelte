@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
   import { isTouch } from "../lib/util";
+  import IconInput from "./IconInput.svelte";
 
   let {
     values = $bindable(),
@@ -38,6 +39,12 @@
 
 <div class="stack">
   {#each app.config?.fields ?? [] as f, i (f.key)}
+    {#if f.type === "icon"}
+      <div class="field">
+        <span class="lbl">{f.label}</span>
+        <IconInput bind:value={() => (values[f.key] as string) ?? "", (v) => (values[f.key] = v)} />
+      </div>
+    {:else}
     <label class="field">
       <span>{f.label}</span>
       {#if f.type === "longtext"}
@@ -79,6 +86,7 @@
         />
       {/if}
     </label>
+    {/if}
   {/each}
 
   {#if barcodes}

@@ -166,6 +166,26 @@ func TestUpdateHistory(t *testing.T) {
 	}
 }
 
+func TestIconField(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	for _, ok := range []string{"🔧", "台所", "👩‍🔧", "🇯🇵", " 📚 "} {
+		it, err := s.Create(ctx, "t", NewItem{Fields: map[string]any{"name": "x", "icon": ok}})
+		if err != nil {
+			t.Errorf("icon %q: %v", ok, err)
+			continue
+		}
+		if it.Fields["icon"] == " 📚 " {
+			t.Errorf("icon not trimmed")
+		}
+	}
+	for _, bad := range []string{"a b", "this is far too long for an icon"} {
+		if _, err := s.Create(ctx, "t", NewItem{Fields: map[string]any{"name": "x", "icon": bad}}); !IsInvalid(err) {
+			t.Errorf("icon %q accepted: %v", bad, err)
+		}
+	}
+}
+
 func TestKindChange(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
