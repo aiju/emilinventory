@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, ApiError, icon, name, pathString, type BarcodeResult, type Item } from "../lib/api";
+  import { api, ApiError, name, pathString, type BarcodeResult, type Item } from "../lib/api";
+  import IconView from "../components/IconView.svelte";
   import { navigate } from "../lib/router.svelte";
   import { interpret, type ScanResult } from "../lib/scanner";
   import { printLabels } from "../lib/print";
@@ -170,7 +171,7 @@
       <a class="btn ghost icon" href="/i/{target.id}" aria-label="Done"><Icon name="x" /></a>
       <div class="target">
         <div class="lbl">Stowing into</div>
-        <div class="tname">{icon(target)} {name(target)} <span class="id-chip">{target.id}</span></div>
+        <div class="tname"><IconView item={target} size="inline" /> {name(target)} <span class="id-chip">{target.id}</span></div>
         {#if target.path.length}<div class="tpath">{pathString(target)}</div>{/if}
       </div>
       <button class="btn small" onclick={() => (switching = true)}>Switch</button>

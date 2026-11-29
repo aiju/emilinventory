@@ -179,7 +179,7 @@ func TestIconField(t *testing.T) {
 			t.Errorf("icon not trimmed")
 		}
 	}
-	for _, bad := range []string{"a b", "this is far too long for an icon"} {
+	for _, bad := range []string{"a b", "this is far too long for an icon", "photo:0123abcd", "set:tabler/box"} {
 		if _, err := s.Create(ctx, "t", NewItem{Fields: map[string]any{"name": "x", "icon": bad}}); !IsInvalid(err) {
 			t.Errorf("icon %q accepted: %v", bad, err)
 		}

@@ -173,17 +173,6 @@ export function name(it: { fields: Record<string, unknown> }): string {
   return (it.fields.name as string) ?? "";
 }
 
-export function icon(it: { fields: Record<string, unknown> }): string {
-  return (it.fields.icon as string) ?? "";
-}
-
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-/** True for two-character icons, which need a smaller font to fit a tile. */
-export function iconWide(it: { fields: Record<string, unknown> }): boolean {
-  return Array.from(graphemes.segment(icon(it))).length > 1;
-}
-
 export function pathString(it: Item): string {
   return it.path.map((p) => p.name).join(" › ");
 }

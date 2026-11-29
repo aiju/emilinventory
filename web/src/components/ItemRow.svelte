@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { icon, iconWide, name, pathString, thumb, type Item } from "../lib/api";
+  import { name, pathString, thumb, type Item } from "../lib/api";
   import { tint } from "../lib/tint";
-  import Icon from "./Icon.svelte";
+  import IconView from "./IconView.svelte";
 
   let {
     item,
@@ -24,10 +24,8 @@
   <div class="thumb tinted" class:container={isContainer} style={tint(item)}>
     {#if item.photos.length}
       <img src={thumb(item.photos[0])} alt="" loading="lazy" />
-    {:else if icon(item)}
-      <span class="emoji" class:wide={iconWide(item)}>{icon(item)}</span>
     {:else}
-      <Icon name={isContainer ? "box" : "item"} size={18} />
+      <IconView {item} size="md" />
     {/if}
   </div>
   <div class="text">
@@ -73,15 +71,6 @@
     place-items: center;
     overflow: hidden;
     flex: none;
-  }
-  .emoji {
-    font-size: 1.3rem;
-    line-height: 1;
-    white-space: nowrap;
-  }
-  .emoji.wide {
-    font-size: 0.9rem;
-    letter-spacing: -0.04em;
   }
   .thumb img {
     width: 100%;

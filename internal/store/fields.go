@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -82,12 +83,7 @@ func normalizeField(f Field, v any) (any, error) {
 		if s == "" {
 			return nil, nil
 		}
-		// Emoji can be several code points (skin tones, ZWJ sequences,
-		// flags), so this is a loose limit; the UI keeps it to 2 characters.
-		if strings.ContainsFunc(s, unicode.IsSpace) || utf8.RuneCountInString(s) > 12 || len(s) > 48 {
-			return nil, invalidf("the icon should be a single emoji or character")
-		}
-		return s, nil
+		return s, validateIcon(s)
 	case FieldNumber:
 		switch n := v.(type) {
 		case float64:
@@ -121,4 +117,27 @@ func searchText(v any) string {
 		return strconv.FormatFloat(x, 'f', -1, 64)
 	}
 	return ""
+}
+
+// Icons are stored as a string:
+//
+//   - plain text: one or two characters (an emoji, a kanji, a letter)
+//   - "scheme:value": reserved for other kinds of icon added later
+//     (e.g. an uploaded image or an icon from a set). Text icons can
+//     never look like this, since they are at most two characters.
+//
+// The web UI draws all icons in one place (components/IconView.svelte),
+// so a new kind of icon means changing that component and this function.
+var iconScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*:`)
+
+func validateIcon(s string) error {
+	if m := iconScheme.FindString(s); m != "" {
+		return invalidf("%s icons aren't supported yet", strings.TrimSuffix(m, ":"))
+	}
+	// Emoji can be several code points (skin tones, ZWJ sequences, flags),
+	// so this is a loose limit; the UI keeps it to 2 characters.
+	if strings.ContainsFunc(s, unicode.IsSpace) || utf8.RuneCountInString(s) > 12 || len(s) > 48 {
+		return invalidf("the icon should be a single emoji or character")
+	}
+	return nil
 }

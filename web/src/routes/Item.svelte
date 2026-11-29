@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, ApiError, icon, iconWide, name, type Item } from "../lib/api";
+  import { api, ApiError, name, type Item } from "../lib/api";
+  import { iconOf, parseIcon } from "../lib/icon";
+  import IconView from "../components/IconView.svelte";
   import { navigate } from "../lib/router.svelte";
   import { app, errorToast, toast } from "../lib/state.svelte";
   import { tint } from "../lib/tint";
@@ -26,6 +28,7 @@
   let deleting = $state(false);
 
   const isContainer = $derived(item?.kind === "container");
+  const heroIcon = $derived(item ? iconOf(item) : parseIcon(undefined));
   const fields = $derived(app.config?.fields ?? []);
   const childContainers = $derived(children.filter((c) => c.kind === "container"));
   const childItems = $derived(children.filter((c) => c.kind === "item"));
@@ -150,7 +153,9 @@
       </div>
       {#if !editing}
         <h1 class="title">
-          {#if icon(item)}<span class="emoji" class:wide={iconWide(item)}>{icon(item)}</span>{/if}
+          {#if heroIcon.kind === "text"}
+            <span class="emoji" class:wide={heroIcon.wide}><IconView {item} size="lg" /></span>
+          {/if}
           {name(item)}
         </h1>
         <p class="kind">
@@ -311,14 +316,11 @@
     margin-right: 0.3rem;
     border-radius: 12px;
     background: var(--surface);
-    font-size: 1.6rem;
     vertical-align: -0.45rem;
-    white-space: nowrap;
   }
   .title .emoji.wide {
     width: auto;
     padding: 0 0.45rem;
-    font-size: 1.2rem;
   }
   .kind {
     display: flex;

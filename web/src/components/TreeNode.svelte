@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { icon, iconWide, name, type Item } from "../lib/api";
+  import { name, type Item } from "../lib/api";
   import type { Tree } from "../lib/tree.svelte";
   import { tint } from "../lib/tint";
   import Icon from "./Icon.svelte";
+  import IconView from "./IconView.svelte";
   import TreeNode from "./TreeNode.svelte";
 
   let { item, depth, tree }: { item: Item; depth: number; tree: Tree } = $props();
@@ -32,7 +33,7 @@
   {/if}
   <a href="/i/{item.id}" class="label" class:container={isContainer}>
     <span class="glyph tinted" style={tint(item)}>
-      {#if icon(item)}<span class="emoji" class:wide={iconWide(item)}>{icon(item)}</span>{:else}<Icon name={isContainer ? "box" : "item"} size={15} />{/if}
+      <IconView {item} size="sm" />
     </span>
     <span class="name">{name(item)}</span>
     {#if isContainer}<span class="count">{item.child_count}</span>{/if}
@@ -103,15 +104,6 @@
     height: 26px;
     border-radius: 7px;
     flex: none;
-  }
-  .emoji {
-    font-size: 1rem;
-    line-height: 1;
-    white-space: nowrap;
-  }
-  .emoji.wide {
-    font-size: 0.62rem;
-    letter-spacing: -0.04em;
   }
   .name {
     overflow: hidden;
