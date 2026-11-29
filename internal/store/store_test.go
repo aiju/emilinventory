@@ -169,20 +169,34 @@ func TestUpdateHistory(t *testing.T) {
 func TestIconField(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	for _, ok := range []string{"🔧", "台所", "👩‍🔧", "🇯🇵", " 📚 "} {
-		it, err := s.Create(ctx, "t", NewItem{Fields: map[string]any{"name": "x", "icon": ok}})
+	for in, want := range map[string]string{
+		"🔧":       "text:🔧",
+		"台所":      "text:台所",
+		"👩‍🔧":     "text:👩‍🔧",
+		"🇯🇵":      "text:🇯🇵",
+		" 📚 ":     "text:📚",
+		"text:🍳":  "text:🍳",
+		"text: 🍳": "text:🍳",
+	} {
+		it, err := s.Create(ctx, "t", NewItem{Fields: map[string]any{"name": "x", "icon": in}})
 		if err != nil {
-			t.Errorf("icon %q: %v", ok, err)
+			t.Errorf("icon %q: %v", in, err)
 			continue
 		}
-		if it.Fields["icon"] == " 📚 " {
-			t.Errorf("icon not trimmed")
+		if it.Fields["icon"] != want {
+			t.Errorf("icon %q stored as %q, want %q", in, it.Fields["icon"], want)
 		}
 	}
 	for _, bad := range []string{"a b", "this is far too long for an icon", "photo:0123abcd", "set:tabler/box"} {
 		if _, err := s.Create(ctx, "t", NewItem{Fields: map[string]any{"name": "x", "icon": bad}}); !IsInvalid(err) {
 			t.Errorf("icon %q accepted: %v", bad, err)
 		}
+	}
+	// "text:" alone clears the icon.
+	it, _ := s.Create(ctx, "t", NewItem{Fields: map[string]any{"name": "x", "icon": "🔧"}})
+	it, _ = s.Update(ctx, "t", it.ID, Patch{Fields: map[string]any{"icon": "text:"}})
+	if _, ok := it.Fields["icon"]; ok {
+		t.Errorf("icon not cleared: %v", it.Fields["icon"])
 	}
 }
 

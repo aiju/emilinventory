@@ -1,7 +1,8 @@
-// Icons are stored as a string (see validateIcon in internal/store/fields.go):
-// plain text is one or two characters; "scheme:value" is reserved for other
-// kinds of icon (e.g. uploaded images) added later. Everything that draws an
-// icon goes through parseIcon / IconView, so new kinds only need changes there.
+// Icons are stored as "kind:value" (see normalizeIcon in
+// internal/store/fields.go). Only "text:" (one or two characters) exists so
+// far; other kinds (e.g. uploaded images) can be added later. Everything that
+// draws an icon goes through parseIcon / IconView, so new kinds only need
+// changes there.
 
 export type ParsedIcon =
   | { kind: "none" }
@@ -12,8 +13,22 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 export function parseIcon(v: unknown): ParsedIcon {
   if (typeof v !== "string" || !v) return { kind: "none" };
-  if (/^[a-z][a-z0-9+.-]*:/.test(v)) return { kind: "unknown", raw: v };
-  return { kind: "text", text: v, wide: Array.from(graphemes.segment(v)).length > 1 };
+  if (v.startsWith("text:")) {
+    const text = v.slice(5);
+    return { kind: "text", text, wide: Array.from(graphemes.segment(text)).length > 1 };
+  }
+  return { kind: "unknown", raw: v };
+}
+
+/** The editable text of a text icon ("" for none or other kinds). */
+export function iconText(v: unknown): string {
+  const p = parseIcon(v);
+  return p.kind === "text" ? p.text : "";
+}
+
+/** Stored form of a text icon typed by the user. */
+export function textIcon(text: string): string {
+  return text ? `text:${text}` : "";
 }
 
 export function iconOf(it: { fields: Record<string, unknown> }): ParsedIcon {

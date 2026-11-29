@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
   import { isTouch } from "../lib/util";
+  import { iconText, textIcon } from "../lib/icon";
   import IconInput from "./IconInput.svelte";
 
   let {
@@ -42,7 +43,7 @@
     {#if f.type === "icon"}
       <div class="field">
         <span class="lbl">{f.label}</span>
-        <IconInput bind:value={() => (values[f.key] as string) ?? "", (v) => (values[f.key] = v)} />
+        <IconInput bind:value={() => iconText(values[f.key]), (v) => (values[f.key] = textIcon(v))} />
       </div>
     {:else}
     <label class="field">

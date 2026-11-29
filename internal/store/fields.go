@@ -37,7 +37,7 @@ type Field struct {
 var Fields = []Field{
 	{Key: "name", Label: "Name", Type: FieldText, Required: true, Searchable: true},
 	{Key: "icon", Label: "Icon", Type: FieldIcon,
-		Hint: "An emoji or a character, e.g. 🔧 or 台"},
+		Hint: "An emoji or a character, e.g. 🔧 or 台 (stored as text:🔧)"},
 	{Key: "description", Label: "Description", Type: FieldLongText, Searchable: true,
 		Hint: "What it is"},
 	{Key: "notes", Label: "Notes", Type: FieldLongText, Searchable: true,
@@ -83,7 +83,7 @@ func normalizeField(f Field, v any) (any, error) {
 		if s == "" {
 			return nil, nil
 		}
-		return s, validateIcon(s)
+		return normalizeIcon(s)
 	case FieldNumber:
 		switch n := v.(type) {
 		case float64:
@@ -119,25 +119,36 @@ func searchText(v any) string {
 	return ""
 }
 
-// Icons are stored as a string:
+// Icons are stored as "kind:value":
 //
-//   - plain text: one or two characters (an emoji, a kanji, a letter)
-//   - "scheme:value": reserved for other kinds of icon added later
-//     (e.g. an uploaded image or an icon from a set). Text icons can
-//     never look like this, since they are at most two characters.
+//   - "text:🍳": one or two characters (an emoji, a kanji, a letter)
+//   - other kinds (e.g. an uploaded image or an icon from a set) can be
+//     added later as new prefixes
 //
-// The web UI draws all icons in one place (components/IconView.svelte),
-// so a new kind of icon means changing that component and this function.
-var iconScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*:`)
+// Input without a prefix is taken as a text icon, so API and MCP clients
+// can simply send "🍳". The web UI draws all icons in one place
+// (components/IconView.svelte), so a new kind of icon means changing that
+// component and this function.
+var iconScheme = regexp.MustCompile(`^([a-z][a-z0-9+.-]*):`)
 
-func validateIcon(s string) error {
-	if m := iconScheme.FindString(s); m != "" {
-		return invalidf("%s icons aren't supported yet", strings.TrimSuffix(m, ":"))
+func normalizeIcon(s string) (any, error) {
+	kind, value := "text", s
+	if m := iconScheme.FindStringSubmatch(s); m != nil {
+		kind, value = m[1], s[len(m[0]):]
 	}
-	// Emoji can be several code points (skin tones, ZWJ sequences, flags),
-	// so this is a loose limit; the UI keeps it to 2 characters.
-	if strings.ContainsFunc(s, unicode.IsSpace) || utf8.RuneCountInString(s) > 12 || len(s) > 48 {
-		return invalidf("the icon should be a single emoji or character")
+	switch kind {
+	case "text":
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return nil, nil
+		}
+		// Emoji can be several code points (skin tones, ZWJ sequences,
+		// flags), so this is a loose limit; the UI keeps it to 2 characters.
+		if strings.ContainsFunc(value, unicode.IsSpace) || utf8.RuneCountInString(value) > 12 || len(value) > 48 {
+			return nil, invalidf("the icon should be a single emoji or character")
+		}
+		return "text:" + value, nil
+	default:
+		return nil, invalidf("%s icons aren't supported yet", kind)
 	}
-	return nil
 }

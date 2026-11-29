@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { HistoryEntry } from "../lib/api";
   import { app } from "../lib/state.svelte";
+  import { iconText } from "../lib/icon";
   import { ago, dateTime } from "../lib/util";
 
   let { h, showItem = false }: { h: HistoryEntry; showItem?: boolean } = $props();
@@ -12,6 +13,11 @@
   function place(v: unknown): { id: number | null; name: string } {
     if (typeof v === "number") return { id: v, name: h.names[String(v)] ?? String(v) };
     return { id: null, name: "no location" };
+  }
+
+  function fieldValue(key: string, v: unknown): string {
+    const f = app.config?.fields.find((f) => f.key === key);
+    return short(f?.type === "icon" ? iconText(v) : v);
   }
 
   function short(v: unknown): string {
@@ -56,7 +62,7 @@
         </div>
       {/if}
       {#each Object.entries(h.changes.fields ?? {}) as [k, c] (k)}
-        <div><span class="k">{label(k)}:</span> <del>{short(c.old)}</del> → <ins>{short(c.new)}</ins></div>
+        <div><span class="k">{label(k)}:</span> <del>{fieldValue(k, c.old)}</del> → <ins>{fieldValue(k, c.new)}</ins></div>
       {/each}
       {#if h.changes.kind}
         <div><span class="k">Kind:</span> {h.changes.kind.old} → {h.changes.kind.new}</div>
