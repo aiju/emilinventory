@@ -6,6 +6,8 @@
   import { isTouch } from "../lib/util";
   import Icon from "../components/Icon.svelte";
   import ItemRow from "../components/ItemRow.svelte";
+  import TreeNode from "../components/TreeNode.svelte";
+  import { Tree } from "../lib/tree.svelte";
 
   let q = $state(router.route.query.get("q") ?? "");
   let kind = $state(router.route.query.get("kind") ?? "");
@@ -13,6 +15,7 @@
   let top = $state<Item[]>([]);
   let recent = $state<Item[]>([]);
   let loaded = $state(false);
+  const tree = new Tree();
   let input: HTMLInputElement;
   let seq = 0;
   let timer = 0;
@@ -51,6 +54,8 @@
       .then(([t, r]) => {
         top = t;
         recent = r.slice(0, 8);
+        // First visit on this device: open the top level.
+        if (tree.fresh) tree.expand(t.filter((i) => i.kind === "container").map((i) => i.id));
         loaded = true;
       })
       .catch(errorToast);
@@ -112,10 +117,16 @@
     </div>
   {:else if loaded}
     <section class="section">
-      <h2>Places</h2>
-      <div class="list">
+      <div class="row head">
+        <h2>Places</h2>
+        <div class="spacer"></div>
+        {#if tree.expanded.size}
+          <button class="btn small ghost" onclick={() => tree.collapseAll()}>Collapse all</button>
+        {/if}
+      </div>
+      <div class="list" role="tree" aria-label="Places">
         {#each places as it (it.id)}
-          <ItemRow item={it} showPath={false} />
+          <TreeNode item={it} depth={0} {tree} />
         {:else}
           <div class="empty">
             <p>Nothing here yet. Start with the places things live in: rooms, cupboards, shelves.</p>
@@ -188,6 +199,12 @@
   }
   .scanbtn {
     color: var(--fg);
+  }
+  .head {
+    margin-bottom: 0.35rem;
+  }
+  .head h2 {
+    margin: 0;
   }
   .filters {
     display: flex;
