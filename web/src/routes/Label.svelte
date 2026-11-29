@@ -1,0 +1,125 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { api, name, request, type Item } from "../lib/api";
+  import { navigate, router } from "../lib/router.svelte";
+  import { printLabels } from "../lib/print";
+  import { app, errorToast } from "../lib/state.svelte";
+  import Icon from "../components/Icon.svelte";
+
+  let { id }: { id: number } = $props();
+
+  let item = $state<Item | null>(null);
+  let sizeKey = $state(app.config!.label_size);
+  let withName = $state(true);
+  const size = $derived(app.config!.label_sizes.find((s) => s.key === sizeKey) ?? app.config!.label_sizes[0]);
+  const src = $derived(`/api/items/${id}/label.png?size=${sizeKey}${withName ? "" : "&name=0"}`);
+  const then = router.route.query.get("then");
+
+  onMount(async () => {
+    try {
+      item = await api.item(id);
+    } catch (e) {
+      errorToast(e);
+    }
+    if (router.route.query.get("print") === "1") {
+      await print();
+    }
+  });
+
+  async function print() {
+    await printLabels([id], size, withName);
+    if (then) navigate(then, { replace: true });
+  }
+
+  async function changeSize(k: string) {
+    sizeKey = k;
+    try {
+      await request("PUT", "/api/settings/label-size", { size: k });
+      app.config!.label_size = k;
+    } catch (e) {
+      errorToast(e);
+    }
+  }
+</script>
+
+<div class="page">
+  <a class="back muted" href="/i/{id}"><Icon name="back" size={16} /> {item ? name(item) : id}</a>
+  <h1 style="margin-top: 0.4rem">Label</h1>
+
+  <div class="preview">
+    <img {src} alt="Label preview" style="aspect-ratio: {size.width_mm} / {size.height_mm}" />
+  </div>
+  <p class="muted dims">{size.width_mm} × {size.height_mm} mm, 300 dpi</p>
+
+  <div class="stack" style="margin-top: 1.25rem">
+    <label class="field">
+      <span>Label roll</span>
+      <select class="input" value={sizeKey} onchange={(e) => changeSize(e.currentTarget.value)}>
+        {#each app.config!.label_sizes as s (s.key)}
+          <option value={s.key}>{s.name}</option>
+        {/each}
+      </select>
+    </label>
+    {#if !size.compact}
+      <label class="check">
+        <input type="checkbox" bind:checked={withName} /> Include the name
+      </label>
+    {/if}
+  </div>
+
+  <div class="row" style="margin-top: 1.5rem; flex-wrap: wrap">
+    <button class="btn primary" onclick={print}><Icon name="printer" /> Print</button>
+    <a class="btn" href="/api/items/{id}/label.pdf?size={sizeKey}{withName ? '' : '&name=0'}" target="_blank" data-native>PDF</a>
+    <a class="btn" href="/api/items/{id}/label.png?size={sizeKey}{withName ? '' : '&name=0'}" download="label-{id}.png" data-native>PNG</a>
+  </div>
+  <p class="muted tip">
+    In the print dialog, pick the QL-810W and the matching paper size. If the label comes out shrunk or rotated, try printing the PDF instead.
+  </p>
+</div>
+
+<style>
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.92rem;
+  }
+  .preview {
+    margin-top: 1.25rem;
+    padding: 1.5rem;
+    background: var(--hover);
+    border-radius: var(--radius);
+    display: grid;
+    place-items: center;
+  }
+  .preview img {
+    width: 100%;
+    max-width: 30rem;
+    background: #fff;
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.08),
+      0 4px 14px rgb(0 0 0 / 0.08);
+    border-radius: 3px;
+    image-rendering: pixelated;
+  }
+  .dims {
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+    text-align: center;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+  }
+  .check input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+  }
+  .tip {
+    margin-top: 1rem;
+    font-size: 0.85rem;
+  }
+</style>

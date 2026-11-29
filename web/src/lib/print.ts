@@ -1,0 +1,38 @@
+import type { LabelSize } from "./api";
+
+/**
+ * Prints labels from the current page: the label images are put into a
+ * print-only container sized exactly to the label, so the system print
+ * dialog (AirPrint on iOS/macOS) gets one page per label.
+ */
+export async function printLabels(ids: number[], size: LabelSize, withName = true) {
+  document.getElementById("print-root")?.remove();
+  document.getElementById("print-style")?.remove();
+
+  const w = size.width_mm;
+  const h = size.height_mm;
+  const style = document.createElement("style");
+  style.id = "print-style";
+  style.textContent = `
+    @page { size: ${w}mm ${h}mm; margin: 0; }
+    @media screen { #print-root { display: none; } }
+    @media print {
+      html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+      body > *:not(#print-root) { display: none !important; }
+      #print-root img { display: block; width: ${w}mm; height: ${h}mm; break-after: page; page-break-after: always; }
+      #print-root img:last-child { break-after: auto; page-break-after: auto; }
+    }`;
+  const root = document.createElement("div");
+  root.id = "print-root";
+  const imgs = ids.map((id) => {
+    const img = document.createElement("img");
+    img.src = `/api/items/${id}/label.png?size=${size.key}${withName ? "" : "&name=0"}`;
+    img.alt = "";
+    root.append(img);
+    return img;
+  });
+  document.head.append(style);
+  document.body.append(root);
+  await Promise.all(imgs.map((i) => i.decode().catch(() => {})));
+  window.print();
+}
