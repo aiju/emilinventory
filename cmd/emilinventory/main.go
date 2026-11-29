@@ -12,6 +12,9 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -40,6 +43,7 @@ func usage() {
 commands:
   serve            run the server (default)
   enroll [name]    print a one-time link for setting up a passkey (default user: emily)
+  backup DIR [N]   write a database snapshot into DIR, keeping the newest N (default 14)
   version          print the version
 
 flags (or environment variables):
@@ -76,12 +80,47 @@ func main() {
 			log.Fatal(err)
 		}
 		fmt.Printf("Open this link within an hour to set up a passkey for %q:\n\n  %s\n\n", name, link)
+	case "backup":
+		if flag.Arg(1) == "" {
+			usage()
+			os.Exit(2)
+		}
+		keep := 14
+		if n, err := strconv.Atoi(flag.Arg(2)); err == nil && n > 0 {
+			keep = n
+		}
+		if err := backup(*dataDir, flag.Arg(1), keep); err != nil {
+			log.Fatal(err)
+		}
 	case "version":
 		fmt.Println(version)
 	default:
 		usage()
 		os.Exit(2)
 	}
+}
+
+func backup(dataDir, dir string, keep int) error {
+	s, err := store.Open(dataDir)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	dst := filepath.Join(dir, "inventory-"+time.Now().Format("20060102-150405")+".db")
+	if err := s.Backup(dst); err != nil {
+		return err
+	}
+	fmt.Println("wrote", dst)
+	old, _ := filepath.Glob(filepath.Join(dir, "inventory-*.db"))
+	sort.Strings(old)
+	for len(old) > keep {
+		os.Remove(old[0])
+		old = old[1:]
+	}
+	return nil
 }
 
 func enrollLink(s *store.Store, baseURL, name string, ttl time.Duration) (string, error) {

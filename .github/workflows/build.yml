@@ -1,0 +1,41 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  nix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Build (runs the Go tests too)
+        run: nix build -L .#default
+      - name: Evaluate the NixOS module
+        run: |
+          nix eval --impure --raw --expr '
+            let f = builtins.getFlake (toString ./.);
+                sys = f.inputs.nixpkgs.lib.nixosSystem {
+                  system = "x86_64-linux";
+                  modules = [ f.nixosModules.default {
+                    services.emilinventory = { enable = true; baseURL = "https://inv.example"; };
+                    boot.loader.grub.enable = false;
+                    fileSystems."/" = { device = "nodev"; fsType = "ext4"; };
+                    system.stateVersion = "26.05";
+                  } ];
+                };
+            in sys.config.system.build.toplevel.drvPath'
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run check

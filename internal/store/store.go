@@ -264,3 +264,9 @@ CREATE TABLE settings (
 );
 `,
 }
+
+// Backup writes a consistent snapshot of the database to path.
+func (s *Store) Backup(path string) error {
+	_, err := s.db.Exec("VACUUM INTO ?", path)
+	return err
+}

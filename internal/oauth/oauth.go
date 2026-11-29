@@ -533,8 +533,8 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
 <style>
-:root { --bg:#f6f5f2; --fg:#1b1b1a; --muted:#6c6a66; --line:#dcd9d3; --accent:#c2410c; --card:#fff; }
-@media (prefers-color-scheme: dark) { :root { --bg:#141413; --fg:#ecebe8; --muted:#9b9891; --line:#2f2e2b; --accent:#f07a3a; --card:#1d1c1b; } }
+:root { --bg:#fafaf9; --fg:#151515; --muted:#6b6b68; --line:#e6e6e3; --card:#fff; }
+@media (prefers-color-scheme: dark) { :root { --bg:#111110; --fg:#ececea; --muted:#9b9b97; --line:#2b2b29; --card:#1a1a19; } }
 * { box-sizing: border-box; }
 body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
 main { max-width: 26rem; margin: 12vh auto 0; padding: 0 16px; }

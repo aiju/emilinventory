@@ -1,0 +1,69 @@
+{
+  description = "emilinventory: a small home inventory";
+
+  inputs.nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz";
+
+  outputs =
+    { self, nixpkgs }:
+    let
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+        "x86_64-darwin"
+        "aarch64-darwin"
+      ];
+      forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      version = "0.1.0-${self.shortRev or self.dirtyShortRev or "dev"}";
+    in
+    {
+      packages = forAll (pkgs: rec {
+        web = pkgs.buildNpmPackage {
+          pname = "emilinventory-web";
+          inherit version;
+          src = ./web;
+          npmDepsHash = "sha256-PbfKzfc0I2gzbsYFzIYLawkNSyi9i1nlcPo1vbTZpVE=";
+          installPhase = ''
+            runHook preInstall
+            cp -r dist $out
+            runHook postInstall
+          '';
+        };
+
+        emilinventory = pkgs.buildGoModule {
+          pname = "emilinventory";
+          inherit version;
+          src = pkgs.lib.cleanSourceWith {
+            src = ./.;
+            filter = path: type: !(pkgs.lib.hasInfix "/web/node_modules" path);
+          };
+          vendorHash = "sha256-MsUtZ97G/g3LfIIaitLuYtuatCPmSKfgN9fMWs1fAOQ=";
+          subPackages = [ "cmd/emilinventory" ];
+          preBuild = ''
+            rm -rf web/dist
+            cp -r ${web} web/dist
+            chmod -R u+w web/dist
+          '';
+          ldflags = [
+            "-s"
+            "-w"
+            "-X main.version=${version}"
+          ];
+          env.CGO_ENABLED = 0;
+          meta.mainProgram = "emilinventory";
+        };
+
+        default = emilinventory;
+      });
+
+      nixosModules.default = import ./nix/module.nix self;
+
+      devShells = forAll (pkgs: {
+        default = pkgs.mkShell {
+          packages = [
+            pkgs.go
+            pkgs.nodejs
+          ];
+        };
+      });
+    };
+}
