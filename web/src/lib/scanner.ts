@@ -38,6 +38,7 @@ export class Scanner {
   private stopped = false;
   private lastText = "";
   private lastSeen = 0;
+  private frame = 0;
   paused = false;
 
   constructor(
@@ -109,10 +110,13 @@ export class Scanner {
     // While paused we keep looking (more slowly) without reporting, so a
     // code that is still in view when scanning resumes doesn't fire again.
     const paused = this.paused;
-    // Scan the middle of the picture, scaled to at most ~1000px wide.
+    // Scan the middle of the picture. Every other frame is scaled down to
+    // ~1000px (fast, plenty for QR labels and big barcodes); the others use
+    // full resolution, which small or distant 1D barcodes need (they must
+    // span ~14% of the picture width when scaled down, ~9% at full size).
     const cropW = v.videoWidth * 0.8;
     const cropH = v.videoHeight * 0.8;
-    const scale = Math.min(1, 1000 / cropW);
+    const scale = Math.min(1, (this.frame++ % 2 ? 1000 : 1920) / cropW);
     this.canvas.width = Math.round(cropW * scale);
     this.canvas.height = Math.round(cropH * scale);
     this.ctx.drawImage(
