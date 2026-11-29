@@ -1,0 +1,104 @@
+package store
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// FieldType controls validation and how the UI renders a field.
+type FieldType string
+
+const (
+	FieldText     FieldType = "text"     // single line
+	FieldLongText FieldType = "longtext" // multi line
+	FieldNumber   FieldType = "number"
+)
+
+// Field describes one user-editable item field.
+//
+// To add a new field: append it here. Values are stored in the items.data
+// JSON column, so no migration is needed. The UI, the API, the MCP tool
+// schemas and the history all pick it up from this list.
+type Field struct {
+	Key        string    `json:"key"`
+	Label      string    `json:"label"`
+	Type       FieldType `json:"type"`
+	Required   bool      `json:"required,omitempty"`
+	Searchable bool      `json:"searchable,omitempty"`
+	// Hint is shown as placeholder text and used in MCP tool descriptions.
+	Hint string `json:"hint,omitempty"`
+}
+
+var Fields = []Field{
+	{Key: "name", Label: "Name", Type: FieldText, Required: true, Searchable: true},
+	{Key: "description", Label: "Description", Type: FieldLongText, Searchable: true,
+		Hint: "What it is"},
+	{Key: "notes", Label: "Notes", Type: FieldLongText, Searchable: true,
+		Hint: "Anything else worth remembering"},
+}
+
+func FieldByKey(key string) (Field, bool) {
+	for _, f := range Fields {
+		if f.Key == key {
+			return f, true
+		}
+	}
+	return Field{}, false
+}
+
+// normalizeField validates a value for a field. It returns nil for "empty",
+// which means the field is cleared.
+func normalizeField(f Field, v any) (any, error) {
+	if v == nil {
+		return nil, nil
+	}
+	switch f.Type {
+	case FieldText, FieldLongText:
+		s, ok := v.(string)
+		if !ok {
+			return nil, invalidf("field %q must be a string", f.Key)
+		}
+		if f.Type == FieldText {
+			s = strings.Join(strings.Fields(s), " ")
+		} else {
+			s = strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+		}
+		if s == "" {
+			return nil, nil
+		}
+		return s, nil
+	case FieldNumber:
+		switch n := v.(type) {
+		case float64:
+			return n, nil
+		case int:
+			return float64(n), nil
+		case int64:
+			return float64(n), nil
+		case string:
+			n = strings.TrimSpace(n)
+			if n == "" {
+				return nil, nil
+			}
+			x, err := strconv.ParseFloat(n, 64)
+			if err != nil {
+				return nil, invalidf("field %q must be a number", f.Key)
+			}
+			return x, nil
+		}
+		return nil, invalidf("field %q must be a number", f.Key)
+	}
+	return nil, fmt.Errorf("unknown field type %q", f.Type)
+}
+
+// searchText returns the text that goes into the full-text index for a field value.
+func searchText(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	}
+	return ""
+}
