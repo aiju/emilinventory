@@ -7,6 +7,7 @@
   import { app, errorToast } from "../lib/state.svelte";
   import { beep, rememberContainer, unlockAudio } from "../lib/util";
   import ContainerPicker from "../components/ContainerPicker.svelte";
+  import CodeEntry from "../components/CodeEntry.svelte";
   import CreateForm from "../components/CreateForm.svelte";
   import Icon from "../components/Icon.svelte";
   import ItemRow from "../components/ItemRow.svelte";
@@ -185,7 +186,9 @@
         <p class="status {status.kind}">{status.text}</p>
       {/if}
 
-      <div class="row buttons">
+      <CodeEntry {onscan} />
+
+      <div class="row buttons" style="margin-top: 0.75rem">
         <button class="btn" onclick={() => (create = {})}><Icon name="plus" /> New item</button>
         {#if toPrint.length}
           <button class="btn mark" onclick={printPending}>

@@ -4,6 +4,7 @@
   import { interpret, type ScanResult } from "../lib/scanner";
   import { beep, unlockAudio } from "../lib/util";
   import Icon from "../components/Icon.svelte";
+  import CodeEntry from "../components/CodeEntry.svelte";
   import ItemRow from "../components/ItemRow.svelte";
   import ScannerView from "../components/ScannerView.svelte";
 
@@ -11,7 +12,6 @@
   let message = $state<{ text: string; kind: "error" | "info" } | null>(null);
   let choices = $state<Item[] | null>(null);
   let busy = $state(false);
-  let typed = $state("");
 
   function fail(text: string) {
     message = { text, kind: "error" };
@@ -90,17 +90,7 @@
         {/each}
       </div>
     {/if}
-    <form
-      class="typed"
-      onsubmit={(e) => {
-        e.preventDefault();
-        const id = Number(typed.trim());
-        if (id) open(id);
-      }}
-    >
-      <input class="input mono" bind:value={typed} inputmode="numeric" placeholder="Or type an ID" maxlength="5" />
-      <button class="btn" type="submit">Open</button>
-    </form>
+    <div class="typed"><CodeEntry {onscan} /></div>
   </div>
 </div>
 
@@ -136,11 +126,6 @@
     color: var(--danger);
   }
   .typed {
-    display: flex;
-    gap: 0.5rem;
     margin-top: 0.5rem;
-  }
-  .typed input {
-    max-width: 12rem;
   }
 </style>
