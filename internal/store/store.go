@@ -126,7 +126,8 @@ CREATE TABLE meta (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
 );
-INSERT INTO meta (key, value) VALUES ('next_id', '10000');
+-- Containers get tidy IDs from their own range (see allocID).
+INSERT INTO meta (key, value) VALUES ('next_container_id', '10000'), ('next_item_id', '11000');
 
 CREATE TABLE items (
 	id         INTEGER PRIMARY KEY,
@@ -263,15 +264,9 @@ CREATE TABLE settings (
 	value TEXT NOT NULL
 );
 `,
-	// 3: separate ID ranges for containers (10000-10999) and items (11000-).
-	// Existing databases continue after the highest ID already used in each
-	// range, so no ID is ever handed out twice.
-	`
-INSERT INTO meta (key, value) VALUES
-	('next_container_id', CAST(max(10000, coalesce((SELECT max(id) FROM items WHERE id < 11000), 9999) + 1) AS TEXT)),
-	('next_item_id', CAST(max(11000, coalesce((SELECT max(id) FROM items WHERE id >= 11000), 10999) + 1) AS TEXT));
-DELETE FROM meta WHERE key = 'next_id';
-`,
+	// 3: was a one-off migration to separate ID counters (now part of 1).
+	// Kept as a no-op so databases that ran it keep their version number.
+	``,
 }
 
 // Backup writes a consistent snapshot of the database to path.

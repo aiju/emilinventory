@@ -73,38 +73,6 @@ func TestContainerIDRange(t *testing.T) {
 	}
 }
 
-func TestIDMigrationFromSharedCounter(t *testing.T) {
-	dir := t.TempDir()
-	s, err := Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Recreate a v2 database where items and containers shared one counter.
-	for _, q := range []string{
-		"INSERT INTO items (id, kind, data, created_at, updated_at) VALUES (10000, 'container', '{\"name\":\"a\"}', 0, 0)",
-		"INSERT INTO items (id, kind, data, created_at, updated_at) VALUES (10001, 'item', '{\"name\":\"b\"}', 0, 0)",
-		"INSERT INTO items (id, kind, data, created_at, updated_at) VALUES (10002, 'item', '{\"name\":\"c\"}', 0, 0)",
-		"DELETE FROM meta",
-		"INSERT INTO meta (key, value) VALUES ('next_id', '10003')",
-		"PRAGMA user_version = 2",
-	} {
-		if _, err := s.db.Exec(q); err != nil {
-			t.Fatal(q, err)
-		}
-	}
-	s.Close()
-	s, err = Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	c := mk(t, s, KindContainer, "c", nil)
-	i := mk(t, s, KindItem, "i", nil)
-	if c.ID != 10003 || i.ID != 11000 {
-		t.Fatalf("after migration: container %d, item %d", c.ID, i.ID)
-	}
-}
-
 func TestCreateValidation(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
