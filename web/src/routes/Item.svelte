@@ -3,6 +3,7 @@
   import { api, ApiError, name, type Item } from "../lib/api";
   import { navigate } from "../lib/router.svelte";
   import { app, errorToast, toast } from "../lib/state.svelte";
+  import { tint } from "../lib/tint";
   import { ago, plural } from "../lib/util";
   import ContainerPicker from "../components/ContainerPicker.svelte";
   import FieldsForm from "../components/FieldsForm.svelte";
@@ -136,15 +137,27 @@
   }
 </script>
 
-<div class="page">
+<div class="page" style={item ? tint(item) : ""}>
   {#if notFound}
     <h1>No item {id}</h1>
     <p class="muted" style="margin-top: 0.5rem">This ID hasn't been used yet.</p>
     <a class="btn" href="/" style="margin-top: 1rem">Back to search</a>
   {:else if item}
-    <div class="top">
-      <Path path={item.path} />
-      <span class="id-chip big">{item.id}</span>
+    <div class="hero">
+      <div class="top">
+        <Path path={item.path} />
+        <span class="id-chip big">{item.id}</span>
+      </div>
+      {#if !editing}
+        <h1 class="title">{name(item)}</h1>
+        <p class="kind">
+          {#if isContainer}
+            <Icon name="box" size={15} /> Container · {plural(item.child_count, "thing")} inside
+          {:else}
+            <Icon name="item" size={15} /> Item
+          {/if}
+        </p>
+      {/if}
     </div>
 
     {#if item.deleted_at}
@@ -165,15 +178,6 @@
         </div>
       </div>
     {:else}
-      <h1 class="title">{name(item)}</h1>
-      <p class="kind">
-        {#if isContainer}
-          <Icon name="box" size={15} /> Container · {plural(item.child_count, "thing")} inside
-        {:else}
-          <Icon name="item" size={15} /> Item
-        {/if}
-      </p>
-
       {#if !item.deleted_at}
         <div class="actions">
           {#if isContainer}
@@ -271,10 +275,25 @@
   .top :global(.path) {
     flex: 1;
   }
+  .hero {
+    margin: -0.25rem -0.75rem 0;
+    padding: 0.85rem 0.75rem 1rem;
+    border-radius: 14px;
+    background: linear-gradient(160deg, var(--tile) 0%, color-mix(in srgb, var(--tile) 35%, var(--bg)) 100%);
+  }
+  .hero :global(.path a:not(.root)),
+  .hero :global(.path .sep) {
+    color: var(--tile-ink);
+    opacity: 0.85;
+  }
+  .hero :global(.path .root) {
+    background: var(--surface);
+  }
   .id-chip.big {
     font-size: 0.95rem;
-    color: var(--fg);
-    border-color: var(--fg);
+    color: var(--tile-ink);
+    border-color: var(--tile-ink);
+    background: var(--surface);
   }
   .title {
     margin-top: 0.6rem;
@@ -285,7 +304,7 @@
     display: flex;
     align-items: center;
     gap: 0.35rem;
-    color: var(--muted);
+    color: var(--tile-ink);
     font-size: 0.92rem;
     margin-top: 0.3rem;
   }

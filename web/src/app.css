@@ -6,10 +6,37 @@
   --faint: #a1a19d;
   --line: #e6e6e3;
   --hover: #f0f0ee;
-  --mark: #ffd60a;
-  --mark-fg: #151515;
+  --mark: #ffe27a;
+  --mark-fg: #3d3104;
   --danger: #c4231b;
   --ok: #1d7a3c;
+  --ok-soft: #d4f0df;
+  --ok-ink: #17552f;
+  --err-soft: #fbdcdc;
+  --err-ink: #8c1d1d;
+  --accent-soft: #e6e0fa;
+  --accent-ink: #45367d;
+
+  /* Pastels: every area (room) gets one, and everything inside it shares
+     it (see lib/tint.ts). bg = tile/chip background, ink = text/icon on it. */
+  --t0-bg: #fbd9e0;
+  --t0-ink: #8a2c45;
+  --t1-bg: #fde0c8;
+  --t1-ink: #87461a;
+  --t2-bg: #f8ecb0;
+  --t2-ink: #665209;
+  --t3-bg: #cdeedb;
+  --t3-ink: #1d6643;
+  --t4-bg: #d2e7fa;
+  --t4-ink: #1f527b;
+  --t5-bg: #e3dcf7;
+  --t5-ink: #4d3d88;
+  --t6-bg: #dee9cc;
+  --t6-ink: #485c20;
+  --t7-bg: #f3d8ef;
+  --t7-ink: #772d6b;
+  --tn-bg: #ececea;
+  --tn-ink: #6b6b68;
   --radius: 8px;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -30,6 +57,32 @@
     --hover: #222221;
     --danger: #ff6b5e;
     --ok: #5cc982;
+    --mark: #e9cf6a;
+    --mark-fg: #2a2204;
+    --ok-soft: #1f3a2a;
+    --ok-ink: #a6e2bd;
+    --err-soft: #462222;
+    --err-ink: #ffb4b4;
+    --accent-soft: #2e2945;
+    --accent-ink: #cfc4f5;
+    --t0-bg: #47262f;
+    --t0-ink: #f6bccb;
+    --t1-bg: #48311f;
+    --t1-ink: #f9c9a3;
+    --t2-bg: #433b17;
+    --t2-ink: #f1dd8a;
+    --t3-bg: #1f3d2d;
+    --t3-ink: #a8e3c3;
+    --t4-bg: #1f3447;
+    --t4-ink: #add2f4;
+    --t5-bg: #2e2946;
+    --t5-ink: #cec3f5;
+    --t6-bg: #2d3720;
+    --t6-ink: #c8dca7;
+    --t7-bg: #42263f;
+    --t7-ink: #efbde7;
+    --tn-bg: #262624;
+    --tn-ink: #9b9b97;
     color-scheme: dark;
   }
 }
@@ -247,6 +300,12 @@ label.field > span {
 .empty {
   padding: 1.25rem 0;
   color: var(--muted);
+}
+
+/* Set --tile / --tile-ink with tint(); .tinted uses them. */
+.tinted {
+  background: var(--tile, var(--tn-bg));
+  color: var(--tile-ink, var(--tn-ink));
 }
 
 .id-chip {

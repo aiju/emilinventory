@@ -144,7 +144,13 @@
     font-weight: 550;
   }
   .tab.active {
-    color: var(--fg);
+    color: var(--accent-ink);
+  }
+  .tab.active :global(svg) {
+    background: var(--accent-soft);
+    border-radius: 999px;
+    padding: 2px 12px;
+    box-sizing: content-box;
   }
   main {
     padding-bottom: calc(var(--nav-h) + var(--safe-b) + 8px);
@@ -188,6 +194,15 @@
     .tab:hover {
       background: var(--hover);
       color: var(--fg);
+    }
+    .tab.active,
+    .tab.active:hover {
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+    .tab.active :global(svg) {
+      background: none;
+      padding: 0;
     }
     .tab :global(svg) {
       width: 18px;

@@ -5,6 +5,7 @@
   import { interpret, type ScanResult } from "../lib/scanner";
   import { printLabels } from "../lib/print";
   import { app, errorToast } from "../lib/state.svelte";
+  import { tint } from "../lib/tint";
   import { beep, rememberContainer, unlockAudio } from "../lib/util";
   import ContainerPicker from "../components/ContainerPicker.svelte";
   import CodeEntry from "../components/CodeEntry.svelte";
@@ -165,7 +166,7 @@
       <a class="btn" href="/" style="margin-top: 1rem">Back</a>
     </div>
   {:else if target}
-    <header>
+    <header class="tinted" style={tint(target)}>
       <a class="btn ghost icon" href="/i/{target.id}" aria-label="Done"><Icon name="x" /></a>
       <div class="target">
         <div class="lbl">Stowing into</div>
@@ -345,7 +346,18 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.4rem 0.75rem 0.5rem 0.4rem;
-    border-bottom: 3px solid var(--mark);
+  }
+  header .btn.ghost {
+    color: inherit;
+  }
+  header .lbl,
+  header .tpath {
+    color: inherit;
+    opacity: 0.75;
+  }
+  header .id-chip {
+    color: inherit;
+    border-color: currentColor;
   }
   .target {
     flex: 1;
@@ -394,8 +406,8 @@
     color: var(--mark-fg);
   }
   .status.error {
-    background: color-mix(in srgb, var(--danger) 12%, transparent);
-    color: var(--danger);
+    background: var(--err-soft);
+    color: var(--err-ink);
   }
   .status.info {
     background: var(--hover);
@@ -436,12 +448,12 @@
     text-align: center;
   }
   .tag.new {
-    background: var(--mark);
-    color: var(--mark-fg);
+    background: var(--ok-soft);
+    color: var(--ok-ink);
   }
   .tag.moved {
-    background: var(--fg);
-    color: var(--bg);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
   }
   .small {
     font-size: 0.8rem;

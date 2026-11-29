@@ -122,8 +122,8 @@
     margin-bottom: 1rem;
   }
   .msg.error {
-    background: color-mix(in srgb, var(--danger) 12%, transparent);
-    color: var(--danger);
+    background: var(--err-soft);
+    color: var(--err-ink);
   }
   .typed {
     margin-top: 0.5rem;

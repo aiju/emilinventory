@@ -221,8 +221,9 @@
     cursor: pointer;
   }
   .filters button.on {
-    background: var(--fg);
-    color: var(--bg);
-    border-color: var(--fg);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    border-color: transparent;
+    font-weight: 600;
   }
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { name, type Item } from "../lib/api";
   import type { Tree } from "../lib/tree.svelte";
+  import { tint } from "../lib/tint";
   import Icon from "./Icon.svelte";
   import TreeNode from "./TreeNode.svelte";
 
@@ -30,7 +31,7 @@
     <span class="chev"></span>
   {/if}
   <a href="/i/{item.id}" class="label" class:container={isContainer}>
-    <span class="glyph"><Icon name={isContainer ? "box" : "item"} size={16} /></span>
+    <span class="glyph tinted" style={tint(item)}><Icon name={isContainer ? "box" : "item"} size={15} /></span>
     <span class="name">{name(item)}</span>
     {#if isContainer}<span class="count">{item.child_count}</span>{/if}
   </a>
@@ -94,11 +95,12 @@
     height: 44px;
   }
   .glyph {
-    display: flex;
-    color: var(--faint);
-  }
-  .container .glyph {
-    color: var(--muted);
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    flex: none;
   }
   .name {
     overflow: hidden;

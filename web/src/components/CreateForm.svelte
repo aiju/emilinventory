@@ -226,8 +226,8 @@
     font-size: 0.92rem;
   }
   .seg button.on {
-    background: var(--fg);
-    color: var(--bg);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
   }
   .source {
     font-size: 0.88rem;

@@ -51,8 +51,12 @@
     box-shadow: 0 6px 24px rgb(0 0 0 / 0.2);
   }
   .toast.error {
-    background: var(--danger);
-    color: #fff;
+    background: var(--err-soft);
+    color: var(--err-ink);
+  }
+  .toast.ok {
+    background: var(--ok-soft);
+    color: var(--ok-ink);
   }
   .text {
     flex: 1;

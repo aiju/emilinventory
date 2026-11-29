@@ -1,5 +1,6 @@
 <script lang="ts">
   import { name, pathString, thumb, type Item } from "../lib/api";
+  import { tint } from "../lib/tint";
   import Icon from "./Icon.svelte";
 
   let {
@@ -20,7 +21,7 @@
 </script>
 
 {#snippet body()}
-  <div class="thumb" class:container={isContainer}>
+  <div class="thumb tinted" class:container={isContainer} style={tint(item)}>
     {#if item.photos.length}
       <img src={thumb(item.photos[0])} alt="" loading="lazy" />
     {:else}
@@ -66,15 +67,10 @@
     width: 40px;
     height: 40px;
     border-radius: 6px;
-    background: var(--hover);
-    color: var(--faint);
     display: grid;
     place-items: center;
     overflow: hidden;
     flex: none;
-  }
-  .thumb.container {
-    color: var(--muted);
   }
   .thumb img {
     width: 100%;
