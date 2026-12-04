@@ -78,3 +78,68 @@ networking.firewall.allowedTCPPorts = [ 8080 ];  # only if the proxy is outside 
 - Is the guest's NixOS config part of the host flake (so the flake input goes
   there)?
 - Does the guest have outbound internet access?
+
+## Without the NixOS module: a systemd user unit
+
+Good for getting started; moving to the module later only needs the data
+directory copied (or `dataDir` pointed at it).
+
+Build:
+
+```bash
+git clone -b claude/nice-cray-i5ixgq git@github.com:aiju/emilinventory.git ~/emilinventory
+cd ~/emilinventory && nix build
+```
+
+`~/.config/systemd/user/emilinventory.service`:
+
+```ini
+[Unit]
+Description=emilinventory
+
+[Service]
+ExecStart=%h/emilinventory/result/bin/emilinventory serve
+Environment=EMILINV_DATA=%h/emilinventory-data
+Environment=EMILINV_LISTEN=127.0.0.1:8080
+Environment=EMILINV_BASE_URL=https://inv.aiju.de
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload && systemctl --user enable --now emilinventory
+loginctl enable-linger $USER
+```
+
+nginx (TLS as for your other sites):
+
+```nginx
+server {
+    server_name inv.aiju.de;
+    # … listen 443 ssl / certificate lines …
+
+    client_max_body_size 40m;            # photo uploads (default 1 MB is too small)
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;     # required: /mcp checks it
+    }
+    location /mcp {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_http_version 1.1;
+        proxy_buffering off;             # streaming responses
+        proxy_read_timeout 1h;
+    }
+}
+```
+
+First passkey: `journalctl --user -u emilinventory | grep enroll`, open the link
+on the phone. Updates:
+
+```bash
+cd ~/emilinventory && git pull && nix build && systemctl --user restart emilinventory
+```
