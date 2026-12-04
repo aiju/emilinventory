@@ -88,8 +88,8 @@ func (s *Server) verify(ctx context.Context, token string, r *http.Request) (*au
 	r2 := r.Clone(ctx)
 	r2.Header.Set("Authorization", "Bearer "+token)
 	p := s.Auth.BearerPrincipal(r2)
-	if p == nil {
-		return nil, auth.ErrInvalidToken
+	if p == nil || p.Token.Kind == store.TokenPrinter {
+		return nil, auth.ErrInvalidToken // printer tokens can only fetch print jobs
 	}
 	ti := &auth.TokenInfo{
 		UserID: fmt.Sprint(p.User.ID),

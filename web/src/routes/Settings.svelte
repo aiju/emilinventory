@@ -11,7 +11,7 @@
   interface Settings {
     sessions: { id: string; device: string; created_at: number; last_seen_at: number; current: boolean }[];
     passkeys: { id: string; name: string; created_at: number; last_used_at: number | null }[];
-    tokens: { id: string; name: string; created_at: number; last_used_at: number | null }[];
+    tokens: { id: string; name: string; kind: string; created_at: number; last_used_at: number | null }[];
     grants: { id: string; client_name: string; client_id: string; created_at: number; last_used_at: number | null }[];
     label_size: string;
     mcp_url: string;
@@ -19,6 +19,19 @@
 
   let s = $state<Settings | null>(null);
   let newToken = $state<{ name: string; token: string } | null>(null);
+  let newPrinterToken = $state<string | null>(null);
+  const general = $derived(s?.tokens.filter((t) => t.kind !== "printer") ?? []);
+  const printerTokens = $derived(s?.tokens.filter((t) => t.kind === "printer") ?? []);
+
+  async function createPrinterToken() {
+    try {
+      const r = await request<{ token: string }>("POST", "/api/settings/tokens", { name: "print helper", kind: "printer" });
+      newPrinterToken = r.token;
+      load();
+    } catch (e) {
+      errorToast(e);
+    }
+  }
   let tokenName = $state("");
   let printer = $state<PrinterState | null>(null);
 
@@ -128,7 +141,7 @@
 
       <h3 class="sub">Access tokens</h3>
       <div class="list">
-        {#each s.tokens as t (t.id)}
+        {#each general as t (t.id)}
           <div class="line">
             <div class="grow">
               <div>{t.name}</div>
@@ -221,21 +234,62 @@
     <section class="section">
       <h2>Printer</h2>
       <div style="margin-top: 0.5rem"><PrinterStatus {printer} fallbackNote={false} /></div>
-      <details class="how">
+      <details class="how" open={!printer?.online}>
         <summary>Setting up the print helper</summary>
         <p class="help small">
           The print helper runs on an always-on computer at home (e.g. the NAS), picks up print jobs from here and sends
-          them straight to the printer. It only makes outgoing connections.
+          them straight to the printer. It only makes outgoing connections, and its token can do nothing but fetch print
+          jobs. Details in <code class="mono">docs/PRINTER.md</code>.
         </p>
         <ol>
           <li>Give the printer a fixed IP address (a DHCP reservation in the router).</li>
-          <li>Create an access token above, e.g. named <code class="mono">printer</code>.</li>
           <li>
-            Run on the NAS (details in <code class="mono">docs/PRINTER.md</code>):
-            <code class="mono cmd">emilinventory print-agent -server {location.origin} -token inv_… -printer 192.168.x.y</code>
+            Build the helper (on any machine with Nix, in the repository):
+            <code class="mono cmd">nix build .#printer-helper-linux-amd64</code>
+            <span class="small">(<code class="mono">-linux-arm64</code> for NAS models with an ARM CPU)</span>, and copy
+            <code class="mono">result/bin/inventory-printer</code> to the NAS.
           </li>
+          <li>Create a printer token below and run the command it shows on the NAS.</li>
         </ol>
       </details>
+
+      <h3 class="sub">Printer tokens</h3>
+      <div class="list">
+        {#each printerTokens as t (t.id)}
+          <div class="line">
+            <Icon name="printer" size={18} />
+            <div class="grow">
+              <div>{t.name}</div>
+              <div class="muted small">Created {ago(t.created_at)}{t.last_used_at ? `, last used ${ago(t.last_used_at)}` : ", never used"}</div>
+            </div>
+            <button
+              class="btn small"
+              onclick={() => {
+                if (confirm("Delete this printer token? A helper using it stops working."))
+                  act(() => request("DELETE", `/api/settings/tokens/${t.id}`), "Token deleted");
+              }}>Delete</button
+            >
+          </div>
+        {:else}
+          <p class="empty small">None yet.</p>
+        {/each}
+      </div>
+      {#if newPrinterToken}
+        <div class="newtoken">
+          <p>Copy this now; it won't be shown again. Replace <code class="mono">192.168.x.y</code> with the printer's address.</p>
+          <p class="small muted">On the NAS (Docker / Container Manager):</p>
+          <div class="copyrow">
+            <code class="mono">sudo docker run -d --name inventory-printer --restart unless-stopped -v /volume1/docker/inventory-printer:/app:ro -e EMILINV_AGENT_SERVER={location.origin} -e EMILINV_AGENT_TOKEN={newPrinterToken} -e EMILINV_PRINTER=192.168.x.y alpine:3.21 /app/inventory-printer</code>
+            <button class="btn small" onclick={() => copy(`sudo docker run -d --name inventory-printer --restart unless-stopped -v /volume1/docker/inventory-printer:/app:ro -e EMILINV_AGENT_SERVER=${location.origin} -e EMILINV_AGENT_TOKEN=${newPrinterToken} -e EMILINV_PRINTER=192.168.x.y alpine:3.21 /app/inventory-printer`)}><Icon name="copy" size={16} /> Copy</button>
+          </div>
+          <p class="small muted" style="margin-top: 0.5rem">Or anywhere else for a test:</p>
+          <div class="copyrow">
+            <code class="mono">inventory-printer -server {location.origin} -token {newPrinterToken} -printer 192.168.x.y</code>
+            <button class="btn small" onclick={() => copy(`inventory-printer -server ${location.origin} -token ${newPrinterToken} -printer 192.168.x.y`)}><Icon name="copy" size={16} /> Copy</button>
+          </div>
+        </div>
+      {/if}
+      <button class="btn" style="margin-top: 0.75rem" onclick={createPrinterToken}><Icon name="plus" /> Create printer token</button>
       {#if !printer?.size}
         <p class="help small" style="margin-top: 0.75rem">
           If the printer doesn't report its roll, labels are made for the roll chosen below.

@@ -23,12 +23,11 @@ import (
 
 	"github.com/aiju/emilinventory/internal/api"
 	"github.com/aiju/emilinventory/internal/auth"
-	"github.com/aiju/emilinventory/internal/label"
 	"github.com/aiju/emilinventory/internal/lookup"
 	"github.com/aiju/emilinventory/internal/mcpserver"
 	"github.com/aiju/emilinventory/internal/oauth"
+	"github.com/aiju/emilinventory/internal/printagent"
 	"github.com/aiju/emilinventory/internal/printq"
-	"github.com/aiju/emilinventory/internal/ql"
 	"github.com/aiju/emilinventory/internal/store"
 	"github.com/aiju/emilinventory/web"
 )
@@ -101,23 +100,15 @@ func main() {
 			log.Fatal(err)
 		}
 	case "print-agent":
-		if err := printAgent(flag.Args()[1:]); err != nil {
+		if err := printagent.RunCmd(version, flag.Args()[1:]); err != nil {
 			log.Fatal(err)
 		}
 	case "printer-status":
-		fs := flag.NewFlagSet("printer-status", flag.ExitOnError)
-		printer := fs.String("printer", env("EMILINV_PRINTER", ""), "printer address (EMILINV_PRINTER)")
-		fs.Parse(flag.Args()[1:])
-		st, err := ql.SNMPStatus(context.Background(), *printer)
-		if err != nil {
+		if err := printagent.StatusCmd(flag.Args()[1:]); err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println(st)
-		for i := 0; i < len(st.Raw); i += 8 {
-			fmt.Printf("%2d: % x\n", i, st.Raw[i:min(i+8, len(st.Raw))])
-		}
 	case "print-test":
-		if err := printTest(flag.Args()[1:]); err != nil {
+		if err := printagent.TestCmd(flag.Args()[1:]); err != nil {
 			log.Fatal(err)
 		}
 	case "version":
@@ -147,113 +138,6 @@ func backup(dataDir, dir string, keep int) error {
 	for len(old) > keep {
 		os.Remove(old[0])
 		old = old[1:]
-	}
-	return nil
-}
-
-// printTest talks to the printer directly, for checking the setup.
-func printTest(args []string) error {
-	fs := flag.NewFlagSet("print-test", flag.ExitOnError)
-	printer := fs.String("printer", env("EMILINV_PRINTER", ""), "printer address, e.g. 192.168.1.50 (EMILINV_PRINTER)")
-	sizeKey := fs.String("size", "", "label roll if the printer doesn't say (29x90, 62x29, 62, 29, 12)")
-	plain := fs.Bool("plain", false, "send like brother_ql: no waiting for status replies")
-	fs.Parse(args)
-	if *printer == "" {
-		fs.Usage()
-		return fmt.Errorf("-printer is required")
-	}
-	ctx := context.Background()
-
-	log.Printf("asking %s for its status over SNMP…", *printer)
-	st, err := ql.SNMPStatus(ctx, *printer)
-	viaSNMP := err == nil
-	if err != nil {
-		log.Printf("no SNMP status (%v); asking on the print port…", err)
-		if st, err = ql.QueryStatus(ctx, *printer); err != nil {
-			return fmt.Errorf("can't reach the printer: %w", err)
-		}
-	}
-	var sz label.Size
-	if st == nil {
-		log.Printf("the printer accepted the connection but didn't answer the status request")
-	} else {
-		log.Printf("printer: %s", st)
-		if s, ok := label.SizeForMedia(st.MediaType, st.MediaWidth, st.MediaLength, st.TwoColor()); ok {
-			sz = s
-		}
-	}
-	if *sizeKey != "" {
-		s, ok := label.SizeByKey(*sizeKey)
-		if !ok {
-			return fmt.Errorf("unknown size %q", *sizeKey)
-		}
-		sz = s
-	}
-	if sz.Key == "" {
-		sz, _ = label.SizeByKey(label.DefaultSize)
-		log.Printf("roll unknown, assuming %s (use -size to choose)", sz.Name)
-	} else {
-		log.Printf("printing on %s", sz.Name)
-	}
-
-	planes, err := label.RenderPlanes(sz, "HTTPS://EXAMPLE.ORG/TEST", 12345, "Test label "+time.Now().Format("15:04:05"))
-	if err != nil {
-		return err
-	}
-	label.ThresholdPlanes(planes)
-	job, err := ql.Job([]ql.Page{planes}, sz.Media, sz.Across)
-	if err != nil {
-		return err
-	}
-	if viaSNMP && len(st.Errors) > 0 {
-		return fmt.Errorf("the printer reports a problem, not printing: %s", strings.Join(st.Errors, ", "))
-	}
-	// With SNMP the outcome is checked there; the print port stays silent.
-	res, err := ql.Print(ctx, *printer, job, 1, ql.Options{Plain: *plain || viaSNMP, Logf: log.Printf})
-	if err != nil {
-		return err
-	}
-	if viaSNMP {
-		time.Sleep(3 * time.Second)
-		after, err := ql.SNMPStatus(ctx, *printer)
-		switch {
-		case err != nil:
-			log.Printf("sent; couldn't read the status afterwards: %v", err)
-		case len(after.Errors) > 0:
-			return fmt.Errorf("the printer reports: %s", strings.Join(after.Errors, ", "))
-		default:
-			log.Printf("sent; the printer reports no problems (%s)", after)
-		}
-		return nil
-	}
-	switch {
-	case *plain:
-		log.Printf("sent (plain mode: not waiting for the printer)")
-	case res != nil && res.StatusType == ql.StatusCompleted:
-		log.Printf("the printer reports: printing completed")
-	default:
-		log.Printf("sent, but the printer didn't confirm printing")
-	}
-	return nil
-}
-
-// printAgent runs the print helper: it fetches print jobs from the server
-// and sends them to the label printer on the local network.
-func printAgent(args []string) error {
-	fs := flag.NewFlagSet("print-agent", flag.ExitOnError)
-	server := fs.String("server", env("EMILINV_AGENT_SERVER", ""), "URL of the inventory, e.g. https://inv.aiju.de (EMILINV_AGENT_SERVER)")
-	token := fs.String("token", env("EMILINV_AGENT_TOKEN", ""), "access token from Settings (EMILINV_AGENT_TOKEN)")
-	printer := fs.String("printer", env("EMILINV_PRINTER", ""), "printer address, e.g. 192.168.1.50 (EMILINV_PRINTER)")
-	fs.Parse(args)
-	if *server == "" || *token == "" || *printer == "" {
-		fs.Usage()
-		return fmt.Errorf("-server, -token and -printer are required")
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	a := &printq.Agent{Server: *server, Token: *token, Printer: *printer, Version: version}
-	if err := a.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		return err
 	}
 	return nil
 }

@@ -1,6 +1,6 @@
-// Package printq is the print queue between the web app and the print
-// helper ("agent") that runs next to the label printer and talks to it
-// directly (see agent.go).
+// Package printq is the server side of printing: the print queue between
+// the web app and the print helper (internal/printagent) that runs next to
+// the label printer.
 package printq
 
 import (
@@ -16,39 +16,14 @@ import (
 
 	"github.com/aiju/emilinventory/internal/auth"
 	"github.com/aiju/emilinventory/internal/label"
+	"github.com/aiju/emilinventory/internal/printproto"
 	"github.com/aiju/emilinventory/internal/store"
 )
 
-// The agent long-polls for this long; it counts as online while it polls.
-const (
-	pollWait     = 25 * time.Second
-	onlineWindow = pollWait + 20*time.Second
-)
+const onlineWindow = printproto.PollWait + 20*time.Second
 
-// PrinterStatus is what the agent reports about the printer.
-type PrinterStatus struct {
-	Reachable   bool     `json:"reachable"`
-	Error       string   `json:"error,omitempty"` // why the agent couldn't reach the printer
-	Known       bool     `json:"known"`           // the printer answered a status request
-	MediaType   byte     `json:"media_type"`
-	MediaWidth  int      `json:"media_width"`
-	MediaLength int      `json:"media_length"`
-	TwoColor    bool     `json:"two_color"`
-	Errors      []string `json:"errors,omitempty"`
-}
-
-type pollRequest struct {
-	Version string        `json:"version"`
-	Printer PrinterStatus `json:"printer"`
-}
-
-// JobForAgent is a print job as sent to the agent: rendered label images
-// (PNG, printable area) and the roll they're for.
-type JobForAgent struct {
-	ID     int64    `json:"job_id"`
-	Size   string   `json:"size"`
-	Labels [][]byte `json:"labels"`
-}
+// PrinterStatus is what the helper reports (re-exported for the API).
+type PrinterStatus = printproto.PrinterStatus
 
 type Server struct {
 	Store   *store.Store
@@ -98,8 +73,13 @@ func (s *Server) Routes(mux *http.ServeMux) {
 
 func (s *Server) requireToken(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.Auth.BearerPrincipal(r) == nil {
+		p := s.Auth.BearerPrincipal(r)
+		if p == nil {
 			writeError(w, http.StatusUnauthorized, "invalid or missing access token")
+			return
+		}
+		if p.Token.Kind != store.TokenPrinter {
+			writeError(w, http.StatusForbidden, "use a printer token (Settings → Printer), not a general access token")
 			return
 		}
 		h(w, r)
@@ -233,7 +213,7 @@ func (s *Server) wakeChan() chan struct{} {
 }
 
 func (s *Server) handlePoll(w http.ResponseWriter, r *http.Request) {
-	var req pollRequest
+	var req printproto.PollRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad request")
 		return
@@ -244,7 +224,7 @@ func (s *Server) handlePoll(w http.ResponseWriter, r *http.Request) {
 	s.printer = req.Printer
 	s.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(r.Context(), pollWait)
+	ctx, cancel := context.WithTimeout(r.Context(), printproto.PollWait)
 	defer cancel()
 	for {
 		wake := s.wakeChan()
@@ -289,7 +269,7 @@ func (s *Server) sendJob(w http.ResponseWriter, r *http.Request, job *store.Prin
 			sz = &v
 		}
 	}
-	out := JobForAgent{ID: job.ID, Size: sz.Key}
+	out := printproto.Job{ID: job.ID, Size: sz.Key}
 	for _, l := range job.Labels {
 		it, err := s.Store.Get(r.Context(), l.ItemID)
 		if err != nil {

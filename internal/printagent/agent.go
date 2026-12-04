@@ -1,4 +1,8 @@
-package printq
+// Package printagent is the print helper: it runs next to the label printer
+// (e.g. on a NAS at home), fetches print jobs from the server and prints
+// them. It doesn't depend on the server's code, so it builds small
+// (cmd/inventory-printer).
+package printagent
 
 import (
 	"bytes"
@@ -12,6 +16,7 @@ import (
 	"time"
 
 	"github.com/aiju/emilinventory/internal/label"
+	"github.com/aiju/emilinventory/internal/printproto"
 	"github.com/aiju/emilinventory/internal/ql"
 )
 
@@ -27,7 +32,7 @@ type Agent struct {
 
 	// Cached printer state: the printer is left alone between jobs except
 	// for an occasional check (see printerStatus).
-	status    PrinterStatus
+	status    printproto.PrinterStatus
 	checked   time.Time
 	noSNMP    bool // the printer doesn't answer SNMP status requests
 	silent    bool // ... nor status requests on the print port
@@ -42,14 +47,14 @@ const (
 	printerCheckEvery = 5 * time.Minute
 )
 
-func toPrinterStatus(s *ql.Status) PrinterStatus {
-	return PrinterStatus{Reachable: true, Known: true, MediaType: s.MediaType, MediaWidth: s.MediaWidth,
+func toPrinterStatus(s *ql.Status) printproto.PrinterStatus {
+	return printproto.PrinterStatus{Reachable: true, Known: true, MediaType: s.MediaType, MediaWidth: s.MediaWidth,
 		MediaLength: s.MediaLength, TwoColor: s.TwoColor(), Errors: s.Errors}
 }
 
 func (a *Agent) Run(ctx context.Context) error {
 	if a.HTTP == nil {
-		a.HTTP = &http.Client{Timeout: pollWait + 30*time.Second}
+		a.HTTP = &http.Client{Timeout: printproto.PollWait + 30*time.Second}
 	}
 	a.Server = strings.TrimRight(a.Server, "/")
 	log.Printf("print helper %s: server %s, printer %s", a.Version, a.Server, a.Printer)
@@ -104,7 +109,7 @@ func (a *Agent) Run(ctx context.Context) error {
 // every few minutes. Some printers (like the QL-810W over the network)
 // never answer status requests; those only get a bare connection check, so
 // the helper doesn't pester them with unanswered requests all day.
-func (a *Agent) printerStatus(ctx context.Context) PrinterStatus {
+func (a *Agent) printerStatus(ctx context.Context) printproto.PrinterStatus {
 	every := printerCheckEvery
 	if !a.noSNMP {
 		every = snmpCheckEvery
@@ -130,18 +135,18 @@ func (a *Agent) printerStatus(ctx context.Context) PrinterStatus {
 	}
 	if a.silent {
 		if err := ql.Ping(ctx, a.Printer); err != nil {
-			a.status = PrinterStatus{Error: fmt.Sprintf("can't reach the printer at %s: %v", a.Printer, err)}
+			a.status = printproto.PrinterStatus{Error: fmt.Sprintf("can't reach the printer at %s: %v", a.Printer, err)}
 		} else {
-			a.status = PrinterStatus{Reachable: true}
+			a.status = printproto.PrinterStatus{Reachable: true}
 		}
 		return a.status
 	}
 	s, err := ql.QueryStatus(ctx, a.Printer)
 	if err != nil {
-		a.status = PrinterStatus{Error: fmt.Sprintf("can't reach the printer at %s: %v", a.Printer, err)}
+		a.status = printproto.PrinterStatus{Error: fmt.Sprintf("can't reach the printer at %s: %v", a.Printer, err)}
 		return a.status
 	}
-	a.status = PrinterStatus{Reachable: true}
+	a.status = printproto.PrinterStatus{Reachable: true}
 	if s == nil {
 		if !a.askedOnce {
 			log.Printf("the printer doesn't answer status requests; the loaded roll is taken from Settings")
@@ -165,8 +170,8 @@ func (a *Agent) post(ctx context.Context, path string, body any) (*http.Response
 	return a.HTTP.Do(req)
 }
 
-func (a *Agent) poll(ctx context.Context, st PrinterStatus) (*JobForAgent, error) {
-	resp, err := a.post(ctx, "/api/agent/poll", pollRequest{Version: a.Version, Printer: st})
+func (a *Agent) poll(ctx context.Context, st printproto.PrinterStatus) (*printproto.Job, error) {
+	resp, err := a.post(ctx, "/api/agent/poll", printproto.PollRequest{Version: a.Version, Printer: st})
 	if err != nil {
 		return nil, err
 	}
@@ -175,19 +180,25 @@ func (a *Agent) poll(ctx context.Context, st PrinterStatus) (*JobForAgent, error
 	case http.StatusNoContent:
 		return nil, nil
 	case http.StatusOK:
-		var job JobForAgent
+		var job printproto.Job
 		if err := json.NewDecoder(resp.Body).Decode(&job); err != nil {
 			return nil, err
 		}
 		return &job, nil
 	case http.StatusUnauthorized:
-		return nil, fmt.Errorf("the access token was rejected")
+		return nil, fmt.Errorf("the token was rejected (create a printer token under Settings → Printer)")
+	case http.StatusForbidden:
+		var e struct {
+			Error string `json:"error"`
+		}
+		json.NewDecoder(resp.Body).Decode(&e)
+		return nil, fmt.Errorf("server refused: %s", e.Error)
 	default:
 		return nil, fmt.Errorf("server: %s", resp.Status)
 	}
 }
 
-func (a *Agent) print(ctx context.Context, job *JobForAgent) error {
+func (a *Agent) print(ctx context.Context, job *printproto.Job) error {
 	sz, ok := label.SizeByKey(job.Size)
 	if !ok {
 		return fmt.Errorf("unknown label size %q (is the helper outdated?)", job.Size)
@@ -245,7 +256,7 @@ func (a *Agent) print(ctx context.Context, job *JobForAgent) error {
 }
 
 func (a *Agent) report(ctx context.Context, id int64, msg string) error {
-	resp, err := a.post(ctx, fmt.Sprintf("/api/agent/jobs/%d", id), map[string]string{"error": msg})
+	resp, err := a.post(ctx, fmt.Sprintf("/api/agent/jobs/%d", id), printproto.Report{Error: msg})
 	if err != nil {
 		return err
 	}

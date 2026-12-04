@@ -260,7 +260,15 @@ func (s *Store) DeleteSessionToken(ctx context.Context, t string) error {
 	return err
 }
 
-// ---- API tokens (MCP) ----
+// ---- API tokens ----
+
+// Kinds of API token. Manual and OAuth tokens give full access through the
+// MCP server; printer tokens only let the print helper fetch print jobs.
+const (
+	TokenManual  = "manual"
+	TokenOAuth   = "oauth"
+	TokenPrinter = "printer"
+)
 
 type APIToken struct {
 	ID         string  `json:"id"`
@@ -315,9 +323,10 @@ func (s *Store) LookupAPIToken(ctx context.Context, t string) (*APIToken, error)
 	return &tok, nil
 }
 
-func (s *Store) ManualAPITokens(ctx context.Context, userID int64) ([]APIToken, error) {
+// UserAPITokens lists the tokens the user created by hand (manual and printer).
+func (s *Store) UserAPITokens(ctx context.Context, userID int64) ([]APIToken, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT token_hash, name, kind, created_at, last_used_at FROM api_tokens WHERE user_id = ? AND kind = 'manual' ORDER BY created_at", userID)
+		"SELECT token_hash, name, kind, created_at, last_used_at FROM api_tokens WHERE user_id = ? AND kind IN ('manual', 'printer') ORDER BY created_at", userID)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +353,7 @@ func (s *Store) DeleteAPIToken(ctx context.Context, userID int64, id string) err
 	if err != nil || len(b) != 8 {
 		return ErrNotFound
 	}
-	_, err = s.db.ExecContext(ctx, "DELETE FROM api_tokens WHERE user_id = ? AND kind = 'manual' AND substr(token_hash, 1, 8) = ?", userID, b)
+	_, err = s.db.ExecContext(ctx, "DELETE FROM api_tokens WHERE user_id = ? AND kind IN ('manual', 'printer') AND substr(token_hash, 1, 8) = ?", userID, b)
 	return err
 }
 

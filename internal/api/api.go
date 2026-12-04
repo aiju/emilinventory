@@ -499,7 +499,7 @@ func (a *API) getSettings(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	tokens, err := a.Store.ManualAPITokens(ctx, p.User.ID)
+	tokens, err := a.Store.UserAPITokens(ctx, p.User.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -571,6 +571,7 @@ func (a *API) createToken(w http.ResponseWriter, r *http.Request) (any, error) {
 	p := auth.FromContext(r.Context())
 	var req struct {
 		Name string `json:"name"`
+		Kind string `json:"kind"`
 	}
 	if err := decode(r, &req); err != nil {
 		return nil, err
@@ -579,11 +580,15 @@ func (a *API) createToken(w http.ResponseWriter, r *http.Request) (any, error) {
 	if name == "" || len(name) > 100 {
 		return nil, badRequest("give the token a name")
 	}
-	t, err := a.Store.CreateAPIToken(r.Context(), store.APIToken{UserID: p.User.ID, Name: name, Kind: "manual"})
+	kind := store.TokenManual
+	if req.Kind == store.TokenPrinter {
+		kind = store.TokenPrinter
+	}
+	t, err := a.Store.CreateAPIToken(r.Context(), store.APIToken{UserID: p.User.ID, Name: name, Kind: kind})
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{"token": t}, nil
+	return map[string]string{"token": t, "kind": kind}, nil
 }
 
 func (a *API) deleteToken(w http.ResponseWriter, r *http.Request) (any, error) {

@@ -53,6 +53,36 @@
         };
 
         default = emilinventory;
+
+        # The print helper on its own (no server, no web UI), for the machine
+        # next to the printer. The -linux-* variants cross-compile static
+        # binaries for a NAS from any machine, e.g. a Mac:
+        #   nix build .#printer-helper-linux-amd64
+        printer-helper = emilinventory.overrideAttrs (old: {
+          pname = "inventory-printer";
+          subPackages = [ "cmd/inventory-printer" ];
+          preBuild = "";
+          doCheck = false;
+          # Cross builds land in bin/<os>_<arch>/; always put it in bin/.
+          postInstall = ''
+            for d in $out/bin/*_*/; do
+              if [ -d "$d" ]; then mv "$d"* $out/bin/ && rmdir "$d"; fi
+            done
+          '';
+          meta = old.meta // { mainProgram = "inventory-printer"; };
+        });
+        printer-helper-linux-amd64 = printer-helper.overrideAttrs (old: {
+          env = old.env // {
+            GOOS = "linux";
+            GOARCH = "amd64";
+          };
+        });
+        printer-helper-linux-arm64 = printer-helper.overrideAttrs (old: {
+          env = old.env // {
+            GOOS = "linux";
+            GOARCH = "arm64";
+          };
+        });
       });
 
       nixosModules.default = import ./nix/module.nix self;
