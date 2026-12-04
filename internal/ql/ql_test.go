@@ -97,3 +97,16 @@ func TestQueryStatus(t *testing.T) {
 		t.Fatalf("status request not sent: %x", req[len(req)-5:])
 	}
 }
+
+func TestSilentPrinter(t *testing.T) {
+	// A printer that takes the request and hangs up without answering is
+	// reachable, it just doesn't report status.
+	addr, _ := fakePrinter(t)
+	s, err := QueryStatus(context.Background(), addr)
+	if err != nil || s != nil {
+		t.Fatalf("silent printer: %v %+v", err, s)
+	}
+	if err := Ping(context.Background(), "127.0.0.1:1"); err == nil {
+		t.Fatal("ping to a closed port succeeded")
+	}
+}

@@ -166,13 +166,24 @@ func readStatus(c net.Conn, timeout time.Duration) (*Status, error) {
 	c.SetReadDeadline(time.Now().Add(timeout))
 	buf := make([]byte, 32)
 	if _, err := io.ReadFull(c, buf); err != nil {
+		// No answer (in time), or the printer closed the connection
+		// without one: both just mean "no status".
 		var ne net.Error
-		if errors.As(err, &ne) && ne.Timeout() {
+		if errors.As(err, &ne) && ne.Timeout() || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil, nil
 		}
 		return nil, err
 	}
 	return ParseStatus(buf)
+}
+
+// Ping checks that the printer accepts connections, without sending anything.
+func Ping(ctx context.Context, addr string) error {
+	c, err := dial(ctx, addr)
+	if err != nil {
+		return err
+	}
+	return c.Close()
 }
 
 // QueryStatus asks the printer for its status. It returns nil (and no
@@ -267,15 +278,11 @@ func Print(ctx context.Context, addr string, job []byte, labels int, opts Option
 	for time.Now().Before(deadline) {
 		s, err := readStatus(c, time.Until(deadline))
 		if err != nil {
-			if !errors.Is(err, io.EOF) {
-				logf("reading from printer: %v", err)
-			} else {
-				logf("printer closed the connection")
-			}
+			logf("reading from printer: %v", err)
 			return last, nil
 		}
 		if s == nil {
-			logf("no (more) replies from the printer within %s", time.Duration(10+5*labels)*time.Second)
+			logf("no (more) replies from the printer")
 			return last, nil
 		}
 		logf("printer: %s", s)

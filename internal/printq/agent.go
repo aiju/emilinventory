@@ -26,7 +26,17 @@ type Agent struct {
 	Printer string // printer address, e.g. 192.168.1.50
 	Version string
 	HTTP    *http.Client
+
+	// Cached printer state: the printer is left alone between jobs except
+	// for an occasional check (see printerStatus).
+	status    PrinterStatus
+	checked   time.Time
+	silent    bool // the printer doesn't answer status requests
+	askedOnce bool
 }
+
+// How often to check on the printer when idle.
+const printerCheckEvery = 5 * time.Minute
 
 func (a *Agent) Run(ctx context.Context) error {
 	if a.HTTP == nil {
@@ -69,8 +79,10 @@ func (a *Agent) Run(ctx context.Context) error {
 		if perr != nil {
 			msg = perr.Error()
 			log.Printf("job %d failed: %v", job.ID, perr)
+			a.checked = time.Time{} // look at the printer again before the next poll
 		} else {
-			log.Printf("job %d: printed %d label(s) on %s", job.ID, len(job.Labels), job.Size)
+			a.status.Reachable, a.status.Error = true, ""
+			log.Printf("job %d: done (%d label(s) on %s)", job.ID, len(job.Labels), job.Size)
 		}
 		if err := a.report(ctx, job.ID, msg); err != nil {
 			log.Printf("reporting job %d: %v", job.ID, err)
@@ -79,19 +91,42 @@ func (a *Agent) Run(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// printerStatus returns what we know about the printer, checking at most
+// every few minutes. Some printers (like the QL-810W over the network)
+// never answer status requests; those only get a bare connection check, so
+// the helper doesn't pester them with unanswered requests all day.
 func (a *Agent) printerStatus(ctx context.Context) PrinterStatus {
+	if !a.checked.IsZero() && time.Since(a.checked) < printerCheckEvery {
+		return a.status
+	}
+	a.checked = time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	if a.silent {
+		if err := ql.Ping(ctx, a.Printer); err != nil {
+			a.status = PrinterStatus{Error: fmt.Sprintf("can't reach the printer at %s: %v", a.Printer, err)}
+		} else {
+			a.status = PrinterStatus{Reachable: true}
+		}
+		return a.status
+	}
 	s, err := ql.QueryStatus(ctx, a.Printer)
 	if err != nil {
-		return PrinterStatus{Error: fmt.Sprintf("can't reach the printer at %s: %v", a.Printer, err)}
+		a.status = PrinterStatus{Error: fmt.Sprintf("can't reach the printer at %s: %v", a.Printer, err)}
+		return a.status
 	}
-	ps := PrinterStatus{Reachable: true}
-	if s != nil {
-		ps.Known = true
-		ps.MediaType, ps.MediaWidth, ps.MediaLength, ps.Errors = s.MediaType, s.MediaWidth, s.MediaLength, s.Errors
+	a.status = PrinterStatus{Reachable: true}
+	if s == nil {
+		if !a.askedOnce {
+			log.Printf("the printer doesn't answer status requests; the loaded roll is taken from Settings")
+		}
+		a.silent = true
+	} else {
+		a.status.Known = true
+		a.status.MediaType, a.status.MediaWidth, a.status.MediaLength, a.status.Errors = s.MediaType, s.MediaWidth, s.MediaLength, s.Errors
 	}
-	return ps
+	a.askedOnce = true
+	return a.status
 }
 
 func (a *Agent) post(ctx context.Context, path string, body any) (*http.Response, error) {
@@ -152,10 +187,11 @@ func (a *Agent) print(ctx context.Context, job *JobForAgent) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(30+10*len(imgs))*time.Second)
 	defer cancel()
 	log.Printf("job %d: sending %d label(s) for %s to %s", job.ID, len(imgs), sz.Key, a.Printer)
-	st, err := ql.Print(ctx, a.Printer, data, len(imgs), ql.Options{Logf: func(f string, args ...any) {
+	// A printer that never answers gets the job without waiting for replies.
+	st, err := ql.Print(ctx, a.Printer, data, len(imgs), ql.Options{Plain: a.silent, Logf: func(f string, args ...any) {
 		log.Printf("job %d: "+f, append([]any{job.ID}, args...)...)
 	}})
-	if err == nil && (st == nil || st.StatusType != ql.StatusCompleted) {
+	if err == nil && !a.silent && (st == nil || st.StatusType != ql.StatusCompleted) {
 		log.Printf("job %d: sent, but the printer didn't confirm printing", job.ID)
 	}
 	return err

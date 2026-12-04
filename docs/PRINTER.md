@@ -6,9 +6,13 @@ network (here: the Synology NAS). It fetches print jobs from the inventory
 (outgoing HTTPS only, nothing to open in the router), turns them into the
 printer's raster commands and sends them to the printer on TCP port 9100.
 
-The printer reports which roll is loaded, so labels are laid out for it
-automatically. If the printer is out of reach, the app falls back to the
-system print dialog.
+If the printer reports which roll is loaded, labels are laid out for it
+automatically; the QL-810W doesn't answer status requests over the network,
+so the roll is taken from **Settings → Labels**. If the printer is out of
+reach, the app falls back to the system print dialog.
+
+Between jobs the helper leaves the printer alone: one status request at
+startup, then only a bare connection check every 5 minutes.
 
 The helper is the normal `emilinventory` program started as
 `emilinventory print-agent`. It doesn't need the web UI or a database.
