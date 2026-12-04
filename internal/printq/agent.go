@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/draw"
 	"image/png"
 	"log"
 	"net/http"
@@ -46,7 +44,7 @@ const (
 
 func toPrinterStatus(s *ql.Status) PrinterStatus {
 	return PrinterStatus{Reachable: true, Known: true, MediaType: s.MediaType, MediaWidth: s.MediaWidth,
-		MediaLength: s.MediaLength, Errors: s.Errors}
+		MediaLength: s.MediaLength, TwoColor: s.TwoColor(), Errors: s.Errors}
 }
 
 func (a *Agent) Run(ctx context.Context) error {
@@ -150,8 +148,7 @@ func (a *Agent) printerStatus(ctx context.Context) PrinterStatus {
 		}
 		a.silent = true
 	} else {
-		a.status.Known = true
-		a.status.MediaType, a.status.MediaWidth, a.status.MediaLength, a.status.Errors = s.MediaType, s.MediaWidth, s.MediaLength, s.Errors
+		a.status = toPrinterStatus(s)
 	}
 	a.askedOnce = true
 	return a.status
@@ -195,18 +192,13 @@ func (a *Agent) print(ctx context.Context, job *JobForAgent) error {
 	if !ok {
 		return fmt.Errorf("unknown label size %q (is the helper outdated?)", job.Size)
 	}
-	var imgs []*image.Gray
+	var imgs []ql.Page
 	for _, b := range job.Labels {
 		im, err := png.Decode(bytes.NewReader(b))
 		if err != nil {
 			return fmt.Errorf("bad label image: %w", err)
 		}
-		g, ok := im.(*image.Gray)
-		if !ok {
-			g = image.NewGray(im.Bounds())
-			draw.Draw(g, g.Bounds(), im, im.Bounds().Min, draw.Src)
-		}
-		imgs = append(imgs, g)
+		imgs = append(imgs, label.SplitComposite(im, sz.TwoColor))
 	}
 	data, err := ql.Job(imgs, sz.Media, sz.Across)
 	if err != nil {

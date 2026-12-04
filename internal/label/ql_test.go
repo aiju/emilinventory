@@ -3,7 +3,6 @@ package label
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"image"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,7 +17,8 @@ import (
 var brotherQLJobs = map[string]string{
 	"29x90": "77709a8257d891f2e0c880e98c2ff061f9273a4723ca399db856b939d9c8702f",
 	"62x29": "83bbe584046a390ae8a5b14469e75300783071bc6760d7732b5dcf59cca9ae3c",
-	"62":    "5577cbc19b90c1cf2c8fc93766046cd5925054b29f8013f17dc478f7705b44be",
+	"62":    "347cd1be58d469a572c50dddafd3c227670e312401972b559849566efc50bf17",
+	"62red": "e88fcd8189d78156bfae56f21836c6c05441344c265efe6ed62258af9429a7e8",
 	"29":    "f41e929e774f36ba74caa51eb9b282534e8c7e7e7a53f18dd1898b081fba9fc0",
 	"12":    "4b22f0f562975a340edc8a4a4d9201f31bcd21adf3334edf3e4da8d90dbb5e08",
 }
@@ -26,19 +26,21 @@ var brotherQLJobs = map[string]string{
 func TestPrintJobs(t *testing.T) {
 	dir := os.Getenv("QL_COMPARE_DIR")
 	for _, sz := range Sizes {
-		img, err := Render(sz, QRText("https://inv.aiju.de", 10423), 10423, "Soldering iron (Hakko FX-888D)")
+		planes, err := RenderPlanes(sz, QRText("https://inv.aiju.de", 10423), 10423, "Soldering iron (Hakko FX-888D)")
 		if err != nil {
 			t.Fatal(err)
 		}
-		Threshold(img)
-		job, err := ql.Job([]*image.Gray{img}, sz.Media, sz.Across)
+		ThresholdPlanes(planes)
+		// Round-trip through the image sent to the print helper.
+		planes = SplitComposite(Composite(planes), sz.TwoColor)
+		job, err := ql.Job([]ql.Page{planes}, sz.Media, sz.Across)
 		if err != nil {
 			t.Fatalf("%s: %v", sz.Key, err)
 		}
 		sum := sha256.Sum256(job)
 		got := hex.EncodeToString(sum[:])
 		if dir != "" {
-			b, _ := PNG(img)
+			b, _ := PNG(Composite(planes))
 			os.WriteFile(filepath.Join(dir, sz.Key+".png"), b, 0o644)
 			os.WriteFile(filepath.Join(dir, sz.Key+".go.bin"), job, 0o644)
 		}

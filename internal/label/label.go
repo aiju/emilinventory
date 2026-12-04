@@ -41,6 +41,8 @@ type Size struct {
 	// across the tape (otherwise it runs along it and gets rotated).
 	Media  ql.Media `json:"-"`
 	Across bool     `json:"-"`
+	// Two-colour (black/red) tape: the ID is printed in red.
+	TwoColor bool `json:"two_color"`
 
 	PrintWidthMM  float64 `json:"print_width_mm"`
 	PrintHeightMM float64 `json:"print_height_mm"`
@@ -52,8 +54,12 @@ var Sizes = withPrintMM([]Size{
 		Media: ql.Media{Type: ql.MediaDieCut, Width: 29, Length: 90, Dots: 306, RightMargin: 6}},
 	{Key: "62x29", Name: "DK-11209 · 62 × 29 mm die-cut labels", WidthMM: 62, HeightMM: 29, PrintW: 696, PrintH: 271,
 		Media: ql.Media{Type: ql.MediaDieCut, Width: 62, Length: 29, Dots: 696, RightMargin: 12}, Across: true},
-	{Key: "62", Name: "62 mm continuous tape (DK-22205)", WidthMM: 62, HeightMM: 29, PrintW: 696, PrintH: 271,
-		Media: ql.Media{Type: ql.MediaContinuous, Width: 62, Dots: 696, RightMargin: 12, FeedMargin: 35}, Across: true},
+	// 62 mm continuous: a large label (62 × 100 mm) with a big QR code and ID,
+	// e.g. for boxes. The tape width is the label's height.
+	{Key: "62", Name: "DK-22205 · 62 mm continuous", WidthMM: 100, HeightMM: 62, PrintW: 1110, PrintH: 696,
+		Media: ql.Media{Type: ql.MediaContinuous, Width: 62, Dots: 696, RightMargin: 12, FeedMargin: 35}},
+	{Key: "62red", Name: "DK-22251 · 62 mm continuous, black/red", WidthMM: 100, HeightMM: 62, PrintW: 1110, PrintH: 696,
+		Media: ql.Media{Type: ql.MediaContinuous, Width: 62, Dots: 696, RightMargin: 12, FeedMargin: 35}, TwoColor: true},
 	{Key: "29", Name: "29 mm continuous tape (DK-22210)", WidthMM: 50, HeightMM: 29, PrintW: 520, PrintH: 306,
 		Media: ql.Media{Type: ql.MediaContinuous, Width: 29, Dots: 306, RightMargin: 6, FeedMargin: 35}},
 	{Key: "12", Name: "12 mm continuous tape (DK-22214)", WidthMM: 30, HeightMM: 12, PrintW: 283, PrintH: 106, Compact: true,
@@ -61,9 +67,10 @@ var Sizes = withPrintMM([]Size{
 })
 
 // SizeForMedia finds the label size for the roll a printer reports.
-func SizeForMedia(mediaType byte, width, length int) (Size, bool) {
+func SizeForMedia(mediaType byte, width, length int, twoColor bool) (Size, bool) {
 	for _, s := range Sizes {
-		if s.Media.Type == mediaType && s.Media.Width == width && (mediaType != ql.MediaDieCut || s.Media.Length == length) {
+		if s.Media.Type == mediaType && s.Media.Width == width && s.TwoColor == twoColor &&
+			(mediaType != ql.MediaDieCut || s.Media.Length == length) {
 			return s, true
 		}
 	}
@@ -123,22 +130,56 @@ func face(f *opentype.Font, px float64) font.Face {
 	return fc
 }
 
-// Render draws a label. Text is black on white, 1 bit.
+// Planes is a rendered label: black, and (on two-colour tape) red; nil
+// Red for single-colour labels.
+type Planes = ql.Page
+
+// Render draws a label in black only (red parts, if any, merged in).
 func Render(sz Size, qrText string, id int64, name string) (*image.Gray, error) {
+	p, err := RenderPlanes(sz, qrText, id, name)
+	if err != nil {
+		return nil, err
+	}
+	if p.Red != nil {
+		for i, v := range p.Red.Pix {
+			if v < p.Black.Pix[i] {
+				p.Black.Pix[i] = v
+			}
+		}
+	}
+	return p.Black, nil
+}
+
+// RenderPlanes draws a label covering the printable area (the printer's
+// own margins are blank anyway). On two-colour tape the ID is red; the QR
+// code always stays black, since scanners read red on white poorly.
+func RenderPlanes(sz Size, qrText string, id int64, name string) (Planes, error) {
 	fontsOnce.Do(loadFonts)
-	// The image covers the printable area only; the printer's own margins
-	// are blank anyway.
 	w, h := sz.PrintW, sz.PrintH
-	img := image.NewGray(image.Rect(0, 0, w, h))
-	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	newPlane := func() *image.Gray {
+		img := image.NewGray(image.Rect(0, 0, w, h))
+		draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+		return img
+	}
+	p := Planes{Black: newPlane()}
+	accent := p.Black
+	if sz.TwoColor {
+		p.Red = newPlane()
+		accent = p.Red
+	}
+	img := p.Black
 
 	margin := mm(0.6)
 	code, err := qr.Encode(qrText, qr.M)
 	if err != nil {
-		return nil, err
+		return Planes{}, err
 	}
-	// QR code: as big as the label height allows, with a 2 module quiet zone.
+	// QR code: as big as the label height allows, with a 2 module quiet
+	// zone; on tall labels at most ~45% of the width, leaving room for text.
 	qrSide := h - 2*margin
+	if h > mm(40) && qrSide > w*45/100 {
+		qrSide = w * 45 / 100
+	}
 	modules := code.Size + 4
 	scale := qrSide / modules
 	qrSide = scale * modules
@@ -165,12 +206,12 @@ func Render(sz Size, qrText string, id int64, name string) (*image.Gray, error) 
 	idMetrics := idFace.Metrics()
 	if sz.Compact || strings.TrimSpace(name) == "" {
 		base := (h + idMetrics.Ascent.Ceil() - idMetrics.Descent.Ceil()) / 2
-		drawText(img, idFace, tx, base, idText)
-		return img, nil
+		drawText(accent, idFace, tx, base, idText)
+		return p, nil
 	}
 	top := margin + mm(0.8)
 	base := top + idMetrics.Ascent.Ceil()
-	drawText(img, idFace, tx, base, idText)
+	drawText(accent, idFace, tx, base, idText)
 
 	// Name: wrapped below, shrinking until it fits.
 	avail := h - margin - (base + idMetrics.Descent.Ceil() + mm(1))
@@ -192,7 +233,52 @@ func Render(sz Size, qrText string, id int64, name string) (*image.Gray, error) 
 		}
 		break
 	}
-	return img, nil
+	return p, nil
+}
+
+// Composite turns planes into one image (red shown in red) for previews,
+// PDFs and sending to the print helper. Threshold the planes first.
+func Composite(p Planes) image.Image {
+	pal := color.Palette{color.White, color.Black, color.RGBA{0xE0, 0x1B, 0x24, 0xFF}}
+	b := p.Black.Bounds()
+	out := image.NewPaletted(b, pal)
+	for i := range p.Black.Pix {
+		switch {
+		case p.Black.Pix[i] < 128:
+			out.Pix[i] = 1
+		case p.Red != nil && p.Red.Pix[i] < 128:
+			out.Pix[i] = 2
+		}
+	}
+	return out
+}
+
+// SplitComposite is the inverse of Composite: it separates an image into
+// black and (if any red is present, or twoColor is set) red planes.
+func SplitComposite(img image.Image, twoColor bool) Planes {
+	b := img.Bounds()
+	p := Planes{Black: image.NewGray(b)}
+	if twoColor {
+		p.Red = image.NewGray(b)
+	}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bb, _ := img.At(x, y).RGBA()
+			red := r > 0x8000 && g < 0x8000 && bb < 0x8000
+			dark := (r+g+bb)/3 < 0x8000
+			bv, rv := uint8(255), uint8(255)
+			if red && p.Red != nil {
+				rv = 0
+			} else if dark || red {
+				bv = 0
+			}
+			p.Black.SetGray(x, y, color.Gray{bv})
+			if p.Red != nil {
+				p.Red.SetGray(x, y, color.Gray{rv})
+			}
+		}
+	}
+	return p
 }
 
 func fitFace(f *opentype.Font, text string, px float64, width int) font.Face {
@@ -276,6 +362,14 @@ func Threshold(img *image.Gray) {
 		} else {
 			img.Pix[i] = 255
 		}
+	}
+}
+
+// ThresholdPlanes thresholds both planes.
+func ThresholdPlanes(p Planes) {
+	Threshold(p.Black)
+	if p.Red != nil {
+		Threshold(p.Red)
 	}
 }
 

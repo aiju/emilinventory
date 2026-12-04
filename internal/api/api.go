@@ -442,16 +442,23 @@ func (a *API) renderLabel(w http.ResponseWriter, r *http.Request) (*label.Size, 
 	if r.URL.Query().Get("name") == "0" {
 		name = ""
 	}
-	img, err := label.Render(sz, label.QRText(a.BaseURL, id), id, name)
+	planes, err := label.RenderPlanes(sz, label.QRText(a.BaseURL, id), id, name)
 	if err != nil {
 		writeError(w, err)
 		return nil, nil, false
 	}
-	label.Threshold(img)
+	label.ThresholdPlanes(planes)
 	if strings.HasSuffix(r.URL.Path, ".pdf") {
+		// The system print dialog path is black only.
+		img, err := label.Render(sz, label.QRText(a.BaseURL, id), id, name)
+		if err != nil {
+			writeError(w, err)
+			return nil, nil, false
+		}
+		label.Threshold(img)
 		return &sz, label.PDF(img, sz), true
 	}
-	b, err := label.PNG(img)
+	b, err := label.PNG(label.Composite(planes))
 	if err != nil {
 		writeError(w, err)
 		return nil, nil, false

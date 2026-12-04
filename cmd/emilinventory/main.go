@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"image"
 	"io/fs"
 	"log"
 	"net"
@@ -179,7 +178,7 @@ func printTest(args []string) error {
 		log.Printf("the printer accepted the connection but didn't answer the status request")
 	} else {
 		log.Printf("printer: %s", st)
-		if s, ok := label.SizeForMedia(st.MediaType, st.MediaWidth, st.MediaLength); ok {
+		if s, ok := label.SizeForMedia(st.MediaType, st.MediaWidth, st.MediaLength, st.TwoColor()); ok {
 			sz = s
 		}
 	}
@@ -197,12 +196,12 @@ func printTest(args []string) error {
 		log.Printf("printing on %s", sz.Name)
 	}
 
-	img, err := label.Render(sz, "HTTPS://EXAMPLE.ORG/TEST", 12345, "Test label "+time.Now().Format("15:04:05"))
+	planes, err := label.RenderPlanes(sz, "HTTPS://EXAMPLE.ORG/TEST", 12345, "Test label "+time.Now().Format("15:04:05"))
 	if err != nil {
 		return err
 	}
-	label.Threshold(img)
-	job, err := ql.Job([]*image.Gray{img}, sz.Media, sz.Across)
+	label.ThresholdPlanes(planes)
+	job, err := ql.Job([]ql.Page{planes}, sz.Media, sz.Across)
 	if err != nil {
 		return err
 	}

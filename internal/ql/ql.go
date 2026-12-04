@@ -42,34 +42,60 @@ type Media struct {
 	FeedMargin int
 }
 
-// Job turns label images into one print job (each image is one label,
-// cut after each). Images are black on white; if across is true the image
-// width runs across the tape, otherwise along it (the image is rotated).
-func Job(labels []*image.Gray, m Media, across bool) ([]byte, error) {
+// Page is one label: a black image and, on two-colour (black/red) tape,
+// a red one of the same size. Images are black (or red) on white.
+type Page struct {
+	Black *image.Gray
+	Red   *image.Gray
+}
+
+// Job turns labels into one print job (cut after each). If across is true
+// the image width runs across the tape, otherwise along it (rotated).
+func Job(pages []Page, m Media, across bool) ([]byte, error) {
 	// Same sequence as brother_ql, which is known to work on these printers.
 	var b bytes.Buffer
 	b.Write([]byte{0x1B, 0x69, 0x61, 0x01}) // ESC i a 1: raster mode
 	b.Write(make([]byte, 200))              // invalidate: clears any half-received job
 	b.Write([]byte{0x1B, 0x40})             // ESC @: initialize
 	b.Write([]byte{0x1B, 0x69, 0x61, 0x01}) // ESC i a 1: raster mode
-	for _, img := range labels {
-		rows, err := rasterRows(img, m, across)
+	for _, pg := range pages {
+		rows, err := rasterRows(pg.Black, m, across)
 		if err != nil {
 			return nil, err
 		}
-		b.Write([]byte{0x1B, 0x69, 0x53}) // ESC i S: status request (the reply tells us how it went)
+		var red [][]byte
+		if pg.Red != nil {
+			if pg.Red.Bounds() != pg.Black.Bounds() {
+				return nil, fmt.Errorf("black and red images differ in size")
+			}
+			if red, err = rasterRows(pg.Red, m, across); err != nil {
+				return nil, err
+			}
+		}
+		b.Write([]byte{0x1B, 0x69, 0x53}) // ESC i S: status request
 		// ESC i z: print information (media type, width, length, lines).
 		b.Write([]byte{0x1B, 0x69, 0x7A, 0x80 | 0x40 | 0x08 | 0x04 | 0x02, m.Type, byte(m.Width), byte(m.Length)})
 		binary.Write(&b, binary.LittleEndian, uint32(len(rows)))
 		b.Write([]byte{0x00, 0x00})
 		b.Write([]byte{0x1B, 0x69, 0x4D, 0x40}) // ESC i M: auto cut on
 		b.Write([]byte{0x1B, 0x69, 0x41, 0x01}) // ESC i A: cut every label
-		b.Write([]byte{0x1B, 0x69, 0x4B, 0x08}) // ESC i K: cut at end
-		b.Write([]byte{0x1B, 0x69, 0x64})       // ESC i d: feed margin
+		expanded := byte(0x08)                  // cut at end
+		if red != nil {
+			expanded |= 0x01 // two-colour printing
+		}
+		b.Write([]byte{0x1B, 0x69, 0x4B, expanded}) // ESC i K: expanded mode
+		b.Write([]byte{0x1B, 0x69, 0x64})           // ESC i d: feed margin
 		binary.Write(&b, binary.LittleEndian, uint16(m.FeedMargin))
-		for _, r := range rows {
-			b.Write([]byte{0x67, 0x00, bytesPerLine}) // g: one uncompressed raster line
+		for i, r := range rows {
+			if red == nil {
+				b.Write([]byte{0x67, 0x00, bytesPerLine}) // g: one uncompressed raster line
+				b.Write(r)
+				continue
+			}
+			b.Write([]byte{0x77, 0x01, bytesPerLine}) // w 1: black line
 			b.Write(r)
+			b.Write([]byte{0x77, 0x02, bytesPerLine}) // w 2: red line
+			b.Write(red[i])
 		}
 		b.WriteByte(0x1A) // print
 	}
@@ -201,6 +227,15 @@ func QueryStatus(ctx context.Context, addr string) (*Status, error) {
 		return nil, err
 	}
 	return readStatus(c, 3*time.Second)
+}
+
+// TwoColor reports whether the loaded tape can print black and red
+// (e.g. DK-22251).
+//
+// TODO: confirm which status byte says so, from the raw status of a
+// QL-810W with DK-22251 and with DK-11201 loaded (printer-status).
+func (s *Status) TwoColor() bool {
+	return false
 }
 
 // String describes a status reply for logs.

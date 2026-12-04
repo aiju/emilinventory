@@ -33,6 +33,7 @@ type PrinterStatus struct {
 	MediaType   byte     `json:"media_type"`
 	MediaWidth  int      `json:"media_width"`
 	MediaLength int      `json:"media_length"`
+	TwoColor    bool     `json:"two_color"`
 	Errors      []string `json:"errors,omitempty"`
 }
 
@@ -140,7 +141,7 @@ func (s *Server) State() State {
 		st.LastSeen = &ms
 	}
 	if st.Printer.Known {
-		if sz, ok := label.SizeForMedia(st.Printer.MediaType, st.Printer.MediaWidth, st.Printer.MediaLength); ok {
+		if sz, ok := label.SizeForMedia(st.Printer.MediaType, st.Printer.MediaWidth, st.Printer.MediaLength, st.Printer.TwoColor); ok {
 			st.Size = &sz
 		} else if st.Printer.MediaWidth > 0 {
 			st.UnknownMedia = strconv.Itoa(st.Printer.MediaWidth) + " mm"
@@ -299,13 +300,13 @@ func (s *Server) sendJob(w http.ResponseWriter, r *http.Request, job *store.Prin
 		if l.WithName {
 			name = it.Name()
 		}
-		img, err := label.Render(*sz, label.QRText(s.BaseURL, it.ID), it.ID, name)
+		planes, err := label.RenderPlanes(*sz, label.QRText(s.BaseURL, it.ID), it.ID, name)
 		if err != nil {
 			fail(err.Error())
 			return
 		}
-		label.Threshold(img)
-		b, err := label.PNG(img)
+		label.ThresholdPlanes(planes)
+		b, err := label.PNG(label.Composite(planes))
 		if err != nil {
 			fail(err.Error())
 			return
