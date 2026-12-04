@@ -16,6 +16,7 @@ import (
 	"image"
 	"io"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -190,30 +191,97 @@ func QueryStatus(ctx context.Context, addr string) (*Status, error) {
 	return readStatus(c, 3*time.Second)
 }
 
-// Print sends a job and waits for the printer to report completion or an
-// error. If the printer doesn't send status replies (or not in time), the
-// result is nil: sent, outcome unknown.
-func Print(ctx context.Context, addr string, job []byte, labels int) (*Status, error) {
+// String describes a status reply for logs.
+func (s *Status) String() string {
+	kinds := map[byte]string{StatusReply: "status", StatusCompleted: "printing completed", StatusError: "error",
+		0x05: "notification", StatusPhase: "phase change"}
+	k := kinds[s.StatusType]
+	if k == "" {
+		k = fmt.Sprintf("type %#x", s.StatusType)
+	}
+	media := "no media"
+	switch s.MediaType {
+	case MediaDieCut:
+		media = fmt.Sprintf("%d×%d mm die-cut", s.MediaWidth, s.MediaLength)
+	case MediaContinuous:
+		media = fmt.Sprintf("%d mm continuous", s.MediaWidth)
+	}
+	out := k + ", " + media
+	if len(s.Errors) > 0 {
+		out += ", errors: " + strings.Join(s.Errors, ", ")
+	}
+	return out
+}
+
+// Options for Print.
+type Options struct {
+	// Plain sends the job and closes the connection without waiting for
+	// status replies, exactly like brother_ql's network backend.
+	Plain bool
+	// Logf, if set, gets a line for every step (for diagnosing printers).
+	Logf func(format string, args ...any)
+}
+
+// Print sends a job. Unless opts.Plain, it then waits for the printer to
+// report completion or an error. If the printer doesn't send status replies
+// (or not in time), the result is nil: sent, outcome unknown.
+func Print(ctx context.Context, addr string, job []byte, labels int, opts Options) (*Status, error) {
+	logf := opts.Logf
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
 	c, err := dial(ctx, addr)
 	if err != nil {
 		return nil, err
 	}
-	defer c.Close()
+	logf("connected to %s", c.RemoteAddr())
+	defer func() {
+		// Read whatever is left before closing: closing a socket with
+		// unread data sends a reset, and printers may drop the job on that.
+		c.SetReadDeadline(time.Now().Add(time.Second))
+		n, _ := io.Copy(io.Discard, c)
+		if n > 0 {
+			logf("discarded %d more bytes from the printer", n)
+		}
+		c.Close()
+	}()
 	c.SetWriteDeadline(time.Now().Add(30 * time.Second))
-	if _, err := c.Write(job); err != nil {
-		return nil, err
+	n, err := c.Write(job)
+	if err != nil {
+		return nil, fmt.Errorf("sending to printer (%d of %d bytes sent): %w", n, len(job), err)
+	}
+	logf("sent %d bytes", n)
+	// Tell the printer the job is complete (TCP half-close), while still
+	// being able to read its replies.
+	if tc, ok := c.(*net.TCPConn); ok {
+		if err := tc.CloseWrite(); err == nil {
+			logf("signalled end of job")
+		}
+	}
+	if opts.Plain {
+		return nil, nil
 	}
 	var last *Status
 	done := 0
 	deadline := time.Now().Add(time.Duration(10+5*labels) * time.Second)
 	for time.Now().Before(deadline) {
 		s, err := readStatus(c, time.Until(deadline))
-		if err != nil || s == nil {
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				logf("reading from printer: %v", err)
+			} else {
+				logf("printer closed the connection")
+			}
 			return last, nil
 		}
+		if s == nil {
+			logf("no (more) replies from the printer within %s", time.Duration(10+5*labels)*time.Second)
+			return last, nil
+		}
+		logf("printer: %s", s)
 		last = s
 		if len(s.Errors) > 0 || s.StatusType == StatusError {
-			return s, fmt.Errorf("printer: %v", s.Errors)
+			return s, fmt.Errorf("printer: %s", strings.Join(s.Errors, ", "))
 		}
 		if s.StatusType == StatusCompleted {
 			if done++; done >= labels {

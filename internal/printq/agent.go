@@ -151,7 +151,13 @@ func (a *Agent) print(ctx context.Context, job *JobForAgent) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(30+10*len(imgs))*time.Second)
 	defer cancel()
-	_, err = ql.Print(ctx, a.Printer, data, len(imgs))
+	log.Printf("job %d: sending %d label(s) for %s to %s", job.ID, len(imgs), sz.Key, a.Printer)
+	st, err := ql.Print(ctx, a.Printer, data, len(imgs), ql.Options{Logf: func(f string, args ...any) {
+		log.Printf("job %d: "+f, append([]any{job.ID}, args...)...)
+	}})
+	if err == nil && (st == nil || st.StatusType != ql.StatusCompleted) {
+		log.Printf("job %d: sent, but the printer didn't confirm printing", job.ID)
+	}
 	return err
 }
 

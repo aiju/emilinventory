@@ -71,7 +71,7 @@ func TestPrintCompleted(t *testing.T) {
 		statusReply(StatusReply, 0, 0, MediaDieCut, 29, 90),
 		statusReply(StatusPhase, 0, 0, MediaDieCut, 29, 90),
 		statusReply(StatusCompleted, 0, 0, MediaDieCut, 29, 90))
-	s, err := Print(context.Background(), addr, []byte("JOB"), 1)
+	s, err := Print(context.Background(), addr, []byte("JOB"), 1, Options{Logf: t.Logf})
 	if err != nil || s == nil || s.StatusType != StatusCompleted {
 		t.Fatalf("print: %v %+v", err, s)
 	}
@@ -82,7 +82,7 @@ func TestPrintCompleted(t *testing.T) {
 
 func TestPrintError(t *testing.T) {
 	addr, _ := fakePrinter(t, statusReply(StatusError, 0x01, 0, 0, 0, 0))
-	if _, err := Print(context.Background(), addr, []byte("JOB"), 1); err == nil {
+	if _, err := Print(context.Background(), addr, []byte("JOB"), 1, Options{Logf: t.Logf}); err == nil {
 		t.Fatal("expected error")
 	}
 }

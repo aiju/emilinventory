@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
 	"io/fs"
 	"log"
 	"net"
@@ -23,10 +24,12 @@ import (
 
 	"github.com/aiju/emilinventory/internal/api"
 	"github.com/aiju/emilinventory/internal/auth"
+	"github.com/aiju/emilinventory/internal/label"
 	"github.com/aiju/emilinventory/internal/lookup"
 	"github.com/aiju/emilinventory/internal/mcpserver"
 	"github.com/aiju/emilinventory/internal/oauth"
 	"github.com/aiju/emilinventory/internal/printq"
+	"github.com/aiju/emilinventory/internal/ql"
 	"github.com/aiju/emilinventory/internal/store"
 	"github.com/aiju/emilinventory/web"
 )
@@ -48,6 +51,7 @@ commands:
   enroll [name]    print a one-time link for setting up a passkey (default user: emily)
   backup DIR [N]   write a database snapshot into DIR, keeping the newest N (default 14)
   print-agent      run the print helper next to the label printer (see print-agent -h)
+  print-test       print a test label directly, with a log of every step (see print-test -h)
   version          print the version
 
 flags (or environment variables):
@@ -100,6 +104,10 @@ func main() {
 		if err := printAgent(flag.Args()[1:]); err != nil {
 			log.Fatal(err)
 		}
+	case "print-test":
+		if err := printTest(flag.Args()[1:]); err != nil {
+			log.Fatal(err)
+		}
 	case "version":
 		fmt.Println(version)
 	default:
@@ -127,6 +135,71 @@ func backup(dataDir, dir string, keep int) error {
 	for len(old) > keep {
 		os.Remove(old[0])
 		old = old[1:]
+	}
+	return nil
+}
+
+// printTest talks to the printer directly, for checking the setup.
+func printTest(args []string) error {
+	fs := flag.NewFlagSet("print-test", flag.ExitOnError)
+	printer := fs.String("printer", env("EMILINV_PRINTER", ""), "printer address, e.g. 192.168.1.50 (EMILINV_PRINTER)")
+	sizeKey := fs.String("size", "", "label roll if the printer doesn't say (29x90, 62x29, 62, 29, 12)")
+	plain := fs.Bool("plain", false, "send like brother_ql: no waiting for status replies")
+	fs.Parse(args)
+	if *printer == "" {
+		fs.Usage()
+		return fmt.Errorf("-printer is required")
+	}
+	ctx := context.Background()
+
+	log.Printf("asking %s for its status…", *printer)
+	st, err := ql.QueryStatus(ctx, *printer)
+	if err != nil {
+		return fmt.Errorf("can't reach the printer: %w", err)
+	}
+	var sz label.Size
+	if st == nil {
+		log.Printf("the printer accepted the connection but didn't answer the status request")
+	} else {
+		log.Printf("printer: %s", st)
+		if s, ok := label.SizeForMedia(st.MediaType, st.MediaWidth, st.MediaLength); ok {
+			sz = s
+		}
+	}
+	if *sizeKey != "" {
+		s, ok := label.SizeByKey(*sizeKey)
+		if !ok {
+			return fmt.Errorf("unknown size %q", *sizeKey)
+		}
+		sz = s
+	}
+	if sz.Key == "" {
+		sz, _ = label.SizeByKey(label.DefaultSize)
+		log.Printf("roll unknown, assuming %s (use -size to choose)", sz.Name)
+	} else {
+		log.Printf("printing on %s", sz.Name)
+	}
+
+	img, err := label.Render(sz, "HTTPS://EXAMPLE.ORG/TEST", 12345, "Test label "+time.Now().Format("15:04:05"))
+	if err != nil {
+		return err
+	}
+	label.Threshold(img)
+	job, err := ql.Job([]*image.Gray{img}, sz.Media, sz.Across)
+	if err != nil {
+		return err
+	}
+	res, err := ql.Print(ctx, *printer, job, 1, ql.Options{Plain: *plain, Logf: log.Printf})
+	if err != nil {
+		return err
+	}
+	switch {
+	case *plain:
+		log.Printf("sent (plain mode: not waiting for the printer)")
+	case res != nil && res.StatusType == ql.StatusCompleted:
+		log.Printf("the printer reports: printing completed")
+	default:
+		log.Printf("sent, but the printer didn't confirm printing")
 	}
 	return nil
 }
