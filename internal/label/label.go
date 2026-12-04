@@ -183,7 +183,53 @@ func RenderPlanes(sz Size, qrText string, id int64, name string) (Planes, error)
 	modules := code.Size + 4
 	scale := qrSide / modules
 	qrSide = scale * modules
-	qx, qy := margin, (h-qrSide)/2
+	gap := max(mm(1.5), h/25)
+	quiet := 2 * scale        // the QR code's blank border, on each side
+	visQR := qrSide - 2*quiet // the visible part of the QR code
+
+	// Measure the text first, then centre QR code + text as one block.
+	tw := w - 2*margin - visQR - gap
+	idText := fmt.Sprintf("%d", id)
+	idPx := float64(h) * 0.42 // ID: as large as fits the width and ~45% of the height
+	if sz.Compact {
+		idPx = float64(h) * 0.62
+	}
+	idFace := fitFace(boldFont, idText, idPx, tw)
+	idAsc, idDesc := idFace.Metrics().Ascent.Ceil(), idFace.Metrics().Descent.Ceil()
+	blockW := font.MeasureString(idFace, idText).Ceil()
+	blockH := idAsc + idDesc
+
+	// Name: wrapped below the ID, shrinking until it fits.
+	var nameFace font.Face
+	var lines []string
+	spacing := mm(1)
+	if !sz.Compact && strings.TrimSpace(name) != "" {
+		avail := h - 2*margin - blockH - spacing
+		for px := float64(h) * 0.16; px >= float64(h)*0.08; px *= 0.92 {
+			f := face(medium, px)
+			maxLines := avail / f.Metrics().Height.Ceil()
+			if maxLines < 1 {
+				continue
+			}
+			l, ok := wrap(f, name, tw, maxLines)
+			if !ok && px*0.92 >= float64(h)*0.08 {
+				continue
+			}
+			nameFace, lines = f, l
+			break
+		}
+	}
+	if nameFace != nil {
+		for _, l := range lines {
+			blockW = max(blockW, font.MeasureString(nameFace, l).Ceil())
+		}
+		blockH += spacing + len(lines)*nameFace.Metrics().Height.Ceil() - nameFace.Metrics().Descent.Ceil() + nameFace.Metrics().Descent.Ceil()
+	}
+
+	// Centre what's visible; the quiet zone may extend into the margin
+	// (the printer's unprintable border is blank paper too).
+	qx := max(0, (w-(visQR+gap+blockW))/2-quiet)
+	qy := (h - qrSide) / 2
 	for y := 0; y < code.Size; y++ {
 		for x := 0; x < code.Size; x++ {
 			if code.Black(x, y) {
@@ -192,46 +238,16 @@ func RenderPlanes(sz Size, qrText string, id int64, name string) (Planes, error)
 			}
 		}
 	}
-
-	tx := qx + qrSide + margin/2
-	tw := w - tx - margin
-	idText := fmt.Sprintf("%d", id)
-
-	// ID: as large as fits the width and ~45% of the height.
-	idPx := float64(h) * 0.42
-	if sz.Compact {
-		idPx = float64(h) * 0.62
-	}
-	idFace := fitFace(boldFont, idText, idPx, tw)
-	idMetrics := idFace.Metrics()
-	if sz.Compact || strings.TrimSpace(name) == "" {
-		base := (h + idMetrics.Ascent.Ceil() - idMetrics.Descent.Ceil()) / 2
-		drawText(accent, idFace, tx, base, idText)
-		return p, nil
-	}
-	top := margin + mm(0.8)
-	base := top + idMetrics.Ascent.Ceil()
+	tx := qx + quiet + visQR + gap
+	ty := max(margin, (h-blockH)/2)
+	base := ty + idAsc
 	drawText(accent, idFace, tx, base, idText)
-
-	// Name: wrapped below, shrinking until it fits.
-	avail := h - margin - (base + idMetrics.Descent.Ceil() + mm(1))
-	for px := float64(h) * 0.16; px >= float64(h)*0.08; px *= 0.92 {
-		f := face(medium, px)
-		lh := f.Metrics().Height.Ceil()
-		maxLines := avail / lh
-		if maxLines < 1 {
-			continue
-		}
-		lines, ok := wrap(f, name, tw, maxLines)
-		if !ok && px*0.92 >= float64(h)*0.08 {
-			continue
-		}
-		y := base + idMetrics.Descent.Ceil() + mm(1) + f.Metrics().Ascent.Ceil()
+	if nameFace != nil {
+		y := base + idDesc + spacing + nameFace.Metrics().Ascent.Ceil()
 		for _, l := range lines {
-			drawText(img, f, tx, y, l)
-			y += lh
+			drawText(img, nameFace, tx, y, l)
+			y += nameFace.Metrics().Height.Ceil()
 		}
-		break
 	}
 	return p, nil
 }
