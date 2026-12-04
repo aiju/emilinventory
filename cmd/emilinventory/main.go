@@ -52,6 +52,7 @@ commands:
   backup DIR [N]   write a database snapshot into DIR, keeping the newest N (default 14)
   print-agent      run the print helper next to the label printer (see print-agent -h)
   print-test       print a test label directly, with a log of every step (see print-test -h)
+  printer-status   show the printer's status (over SNMP) including the raw status block
   version          print the version
 
 flags (or environment variables):
@@ -103,6 +104,18 @@ func main() {
 	case "print-agent":
 		if err := printAgent(flag.Args()[1:]); err != nil {
 			log.Fatal(err)
+		}
+	case "printer-status":
+		fs := flag.NewFlagSet("printer-status", flag.ExitOnError)
+		printer := fs.String("printer", env("EMILINV_PRINTER", ""), "printer address (EMILINV_PRINTER)")
+		fs.Parse(flag.Args()[1:])
+		st, err := ql.SNMPStatus(context.Background(), *printer)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(st)
+		for i := 0; i < len(st.Raw); i += 8 {
+			fmt.Printf("%2d: % x\n", i, st.Raw[i:min(i+8, len(st.Raw))])
 		}
 	case "print-test":
 		if err := printTest(flag.Args()[1:]); err != nil {

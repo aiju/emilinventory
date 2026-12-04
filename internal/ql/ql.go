@@ -117,6 +117,7 @@ func rasterRows(img *image.Gray, m Media, across bool) ([][]byte, error) {
 
 // Status is the printer's 32-byte status reply.
 type Status struct {
+	Raw         []byte // the whole status block, for diagnostics
 	MediaType   byte
 	MediaWidth  int // mm
 	MediaLength int // mm, 0 for continuous
@@ -139,7 +140,7 @@ func ParseStatus(b []byte) (*Status, error) {
 	if len(b) < 32 || b[0] != 0x80 || b[1] != 0x20 || b[2] != 0x42 {
 		return nil, fmt.Errorf("not a printer status reply")
 	}
-	s := &Status{MediaWidth: int(b[10]), MediaType: b[11], MediaLength: int(b[17]), StatusType: b[18], Phase: b[19]}
+	s := &Status{Raw: append([]byte(nil), b...), MediaWidth: int(b[10]), MediaType: b[11], MediaLength: int(b[17]), StatusType: b[18], Phase: b[19]}
 	for i, e := range errorBits1 {
 		if e != "" && b[8]&(1<<i) != 0 {
 			s.Errors = append(s.Errors, e)
