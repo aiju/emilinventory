@@ -3,32 +3,63 @@
   import { api, name, request, type Item } from "../lib/api";
   import { navigate, router } from "../lib/router.svelte";
   import { printLabels } from "../lib/print";
-  import { app, errorToast } from "../lib/state.svelte";
+  import { effectiveSize, printDirect, printerState, readiness, type PrinterState } from "../lib/printer";
+  import { app, errorToast, toast } from "../lib/state.svelte";
   import Icon from "../components/Icon.svelte";
+  import PrinterStatus from "../components/PrinterStatus.svelte";
 
   let { id }: { id: number } = $props();
 
   let item = $state<Item | null>(null);
-  let sizeKey = $state(app.config!.label_size);
+  let printer = $state<PrinterState | null>(null);
+  let checked = $state(false);
   let withName = $state(true);
-  const size = $derived(app.config!.label_sizes.find((s) => s.key === sizeKey) ?? app.config!.label_sizes[0]);
-  const src = $derived(`/api/items/${id}/label.png?size=${sizeKey}${withName ? "" : "&name=0"}`);
+  let busy = $state(false);
+  // Only used when the printer doesn't tell us which roll is loaded.
+  let sizeKey = $state(app.config!.label_size);
+
+  const ready = $derived(readiness(printer));
+  const size = $derived(
+    printer?.size ?? app.config!.label_sizes.find((s) => s.key === sizeKey) ?? app.config!.label_sizes[0],
+  );
+  const q = $derived(`size=${size.key}${withName ? "" : "&name=0"}`);
   const then = router.route.query.get("then");
 
-  onMount(async () => {
-    try {
-      item = await api.item(id);
-    } catch (e) {
-      errorToast(e);
-    }
-    if (router.route.query.get("print") === "1") {
-      await print();
-    }
+  onMount(() => {
+    (async () => {
+      try {
+        item = await api.item(id);
+      } catch (e) {
+        errorToast(e);
+      }
+      printer = await printerState().catch(() => null);
+      checked = true;
+      if (router.route.query.get("print") === "1") await print();
+    })();
+    // Keep the printer status fresh while the page is open.
+    const t = setInterval(async () => {
+      if (!busy) printer = await printerState().catch(() => printer);
+    }, 5000);
+    return () => clearInterval(t);
   });
 
   async function print() {
-    await printLabels([id], size, withName);
-    if (then) navigate(then, { replace: true });
+    if (busy) return;
+    busy = true;
+    try {
+      if (ready.ready) {
+        await printDirect([id], withName);
+        toast("Printed", "ok");
+      } else {
+        await printLabels([id], effectiveSize(printer), withName);
+      }
+      if (then) navigate(then, { replace: true });
+    } catch (e) {
+      errorToast(e);
+    } finally {
+      busy = false;
+      printer = await printerState().catch(() => printer);
+    }
   }
 
   async function changeSize(k: string) {
@@ -46,28 +77,31 @@
   <a class="back muted" href="/i/{id}"><Icon name="back" size={16} /> {item ? name(item) : id}</a>
   <h1 style="margin-top: 0.4rem">Label</h1>
 
+  {#if checked}
+    <div style="margin-top: 1rem"><PrinterStatus {printer} /></div>
+  {/if}
+
   <div class="preview">
     <div class="paper" style="aspect-ratio: {size.width_mm} / {size.height_mm}">
       <img
-        {src}
+        src="/api/items/{id}/label.png?{q}"
         alt="Label preview"
         style="width: {(100 * size.print_width_mm) / size.width_mm}%; aspect-ratio: {size.print_width_mm} / {size.print_height_mm}"
       />
     </div>
   </div>
-  <p class="muted dims">
-    {size.width_mm} × {size.height_mm} mm label · printable {size.print_width_mm.toFixed(1)} × {size.print_height_mm.toFixed(1)} mm
-  </p>
 
   <div class="stack" style="margin-top: 1.25rem">
-    <label class="field">
-      <span>Label roll</span>
-      <select class="input" value={sizeKey} onchange={(e) => changeSize(e.currentTarget.value)}>
-        {#each app.config!.label_sizes as s (s.key)}
-          <option value={s.key}>{s.name}</option>
-        {/each}
-      </select>
-    </label>
+    {#if !printer?.size}
+      <label class="field">
+        <span>Label roll</span>
+        <select class="input" value={sizeKey} onchange={(e) => changeSize(e.currentTarget.value)}>
+          {#each app.config!.label_sizes as s (s.key)}
+            <option value={s.key}>{s.name}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
     {#if !size.compact}
       <label class="check">
         <input type="checkbox" bind:checked={withName} /> Include the name
@@ -76,13 +110,16 @@
   </div>
 
   <div class="row" style="margin-top: 1.5rem; flex-wrap: wrap">
-    <button class="btn primary" onclick={print}><Icon name="printer" /> Print</button>
-    <a class="btn" href="/api/items/{id}/label.pdf?size={sizeKey}{withName ? '' : '&name=0'}" target="_blank" data-native>PDF</a>
-    <a class="btn" href="/api/items/{id}/label.png?size={sizeKey}{withName ? '' : '&name=0'}" download="label-{id}.png" data-native>PNG</a>
+    <button class="btn primary" onclick={print} disabled={busy || !checked}>
+      <Icon name="printer" /> {busy ? "Printing…" : "Print"}
+    </button>
+    <div class="spacer"></div>
+    {#if ready.ready}
+      <button class="btn ghost small" onclick={() => printLabels([id], size, withName)}>System dialog</button>
+    {/if}
+    <a class="btn ghost small" href="/api/items/{id}/label.pdf?{q}" target="_blank" data-native>PDF</a>
+    <a class="btn ghost small" href="/api/items/{id}/label.png?{q}" download="label-{id}.png" data-native>PNG</a>
   </div>
-  <p class="muted tip">
-    In the print dialog, pick the QL-810W and the matching paper size. If the label comes out shrunk or rotated, try printing the PDF instead.
-  </p>
 </div>
 
 <style>
@@ -93,7 +130,7 @@
     font-size: 0.92rem;
   }
   .preview {
-    margin-top: 1.25rem;
+    margin-top: 1rem;
     padding: 1.5rem;
     background: var(--hover);
     border-radius: var(--radius);
@@ -115,11 +152,6 @@
     display: block;
     image-rendering: pixelated;
   }
-  .dims {
-    margin-top: 0.5rem;
-    font-size: 0.85rem;
-    text-align: center;
-  }
   .check {
     display: flex;
     align-items: center;
@@ -130,9 +162,5 @@
     width: 18px;
     height: 18px;
     margin: 0;
-  }
-  .tip {
-    margin-top: 1rem;
-    font-size: 0.85rem;
   }
 </style>

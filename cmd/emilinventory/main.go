@@ -26,6 +26,7 @@ import (
 	"github.com/aiju/emilinventory/internal/lookup"
 	"github.com/aiju/emilinventory/internal/mcpserver"
 	"github.com/aiju/emilinventory/internal/oauth"
+	"github.com/aiju/emilinventory/internal/printq"
 	"github.com/aiju/emilinventory/internal/store"
 	"github.com/aiju/emilinventory/web"
 )
@@ -46,6 +47,7 @@ commands:
   serve            run the server (default)
   enroll [name]    print a one-time link for setting up a passkey (default user: emily)
   backup DIR [N]   write a database snapshot into DIR, keeping the newest N (default 14)
+  print-agent      run the print helper next to the label printer (see print-agent -h)
   version          print the version
 
 flags (or environment variables):
@@ -94,6 +96,10 @@ func main() {
 		if err := backup(*dataDir, flag.Arg(1), keep); err != nil {
 			log.Fatal(err)
 		}
+	case "print-agent":
+		if err := printAgent(flag.Args()[1:]); err != nil {
+			log.Fatal(err)
+		}
 	case "version":
 		fmt.Println(version)
 	default:
@@ -121,6 +127,27 @@ func backup(dataDir, dir string, keep int) error {
 	for len(old) > keep {
 		os.Remove(old[0])
 		old = old[1:]
+	}
+	return nil
+}
+
+// printAgent runs the print helper: it fetches print jobs from the server
+// and sends them to the label printer on the local network.
+func printAgent(args []string) error {
+	fs := flag.NewFlagSet("print-agent", flag.ExitOnError)
+	server := fs.String("server", env("EMILINV_AGENT_SERVER", ""), "URL of the inventory, e.g. https://inv.aiju.de (EMILINV_AGENT_SERVER)")
+	token := fs.String("token", env("EMILINV_AGENT_TOKEN", ""), "access token from Settings (EMILINV_AGENT_TOKEN)")
+	printer := fs.String("printer", env("EMILINV_PRINTER", ""), "printer address, e.g. 192.168.1.50 (EMILINV_PRINTER)")
+	fs.Parse(args)
+	if *server == "" || *token == "" || *printer == "" {
+		fs.Usage()
+		return fmt.Errorf("-server, -token and -printer are required")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	a := &printq.Agent{Server: *server, Token: *token, Printer: *printer, Version: version}
+	if err := a.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		return err
 	}
 	return nil
 }
@@ -159,6 +186,8 @@ func serve(dataDir, listen, baseURL string) error {
 	a.Routes(mux)
 	(&api.API{Store: s, Auth: a, Lookup: lk, BaseURL: baseURL}).Routes(mux)
 	(&oauth.Server{Store: s, Auth: a, BaseURL: baseURL}).Routes(mux)
+	pq := &printq.Server{Store: s, Auth: a, BaseURL: baseURL}
+	pq.Routes(mux)
 	mcpHandler := (&mcpserver.Server{Store: s, Auth: a, Lookup: lk, BaseURL: baseURL, Version: version}).Handler()
 	for _, m := range []string{"GET", "POST", "DELETE"} {
 		mux.Handle(m+" /mcp", mcpHandler)
@@ -174,6 +203,8 @@ func serve(dataDir, listen, baseURL string) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
+
+	srv.RegisterOnShutdown(pq.Shutdown)
 
 	go func() {
 		for range time.Tick(time.Hour) {

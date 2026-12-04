@@ -430,7 +430,21 @@ func allocID(ctx context.Context, tx querier, kind string) (int64, error) {
 
 func nextFromCounter(ctx context.Context, tx querier, key string) (int64, error) {
 	var v string
-	if err := tx.QueryRowContext(ctx, "SELECT value FROM meta WHERE key = ?", key).Scan(&v); err != nil {
+	err := tx.QueryRowContext(ctx, "SELECT value FROM meta WHERE key = ?", key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Missing counter (an unusual database): continue after the
+		// highest ID in use in that range, so no ID is ever reused.
+		lo, hi := int64(ItemMinID), int64(MaxID)
+		if key == "next_container_id" {
+			lo, hi = ContainerMinID, ContainerMaxID
+		}
+		var next int64
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id), ? - 1) + 1 FROM items WHERE id BETWEEN ? AND ?", lo, lo, hi).Scan(&next); err != nil {
+			return 0, err
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO meta (key, value) VALUES (?, ?)", key, strconv.FormatInt(next, 10))
+		return next, err
+	} else if err != nil {
 		return 0, err
 	}
 	return strconv.ParseInt(v, 10, 64)

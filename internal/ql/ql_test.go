@@ -1,0 +1,99 @@
+package ql
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"testing"
+	"time"
+)
+
+func statusReply(statusType byte, err1, err2 byte, mtype byte, width, length int) []byte {
+	b := make([]byte, 32)
+	b[0], b[1], b[2] = 0x80, 0x20, 0x42
+	b[8], b[9] = err1, err2
+	b[10], b[11], b[17], b[18] = byte(width), mtype, byte(length), statusType
+	return b
+}
+
+func TestParseStatus(t *testing.T) {
+	s, err := ParseStatus(statusReply(StatusReply, 0, 0x10, MediaDieCut, 29, 90))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.MediaType != MediaDieCut || s.MediaWidth != 29 || s.MediaLength != 90 {
+		t.Fatalf("media: %+v", s)
+	}
+	if len(s.Errors) != 1 || s.Errors[0] != "cover open" {
+		t.Fatalf("errors: %v", s.Errors)
+	}
+	if _, err := ParseStatus([]byte("nope")); err == nil {
+		t.Fatal("accepted garbage")
+	}
+}
+
+// fakePrinter accepts one connection, reads until the job ends, then sends replies.
+func fakePrinter(t *testing.T, replies ...[]byte) (string, chan []byte) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan []byte, 1)
+	go func() {
+		defer l.Close()
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		var buf bytes.Buffer
+		chunk := make([]byte, 4096)
+		for {
+			c.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+			n, err := c.Read(chunk)
+			buf.Write(chunk[:n])
+			if err != nil {
+				break
+			}
+		}
+		for _, r := range replies {
+			c.Write(r)
+		}
+		got <- buf.Bytes()
+		io.Copy(io.Discard, c)
+	}()
+	return l.Addr().String(), got
+}
+
+func TestPrintCompleted(t *testing.T) {
+	addr, got := fakePrinter(t,
+		statusReply(StatusReply, 0, 0, MediaDieCut, 29, 90),
+		statusReply(StatusPhase, 0, 0, MediaDieCut, 29, 90),
+		statusReply(StatusCompleted, 0, 0, MediaDieCut, 29, 90))
+	s, err := Print(context.Background(), addr, []byte("JOB"), 1)
+	if err != nil || s == nil || s.StatusType != StatusCompleted {
+		t.Fatalf("print: %v %+v", err, s)
+	}
+	if string(<-got) != "JOB" {
+		t.Fatal("job not sent")
+	}
+}
+
+func TestPrintError(t *testing.T) {
+	addr, _ := fakePrinter(t, statusReply(StatusError, 0x01, 0, 0, 0, 0))
+	if _, err := Print(context.Background(), addr, []byte("JOB"), 1); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestQueryStatus(t *testing.T) {
+	addr, got := fakePrinter(t, statusReply(StatusReply, 0, 0, MediaContinuous, 62, 0))
+	s, err := QueryStatus(context.Background(), addr)
+	if err != nil || s == nil || s.MediaWidth != 62 || s.MediaType != MediaContinuous {
+		t.Fatalf("status: %v %+v", err, s)
+	}
+	if req := <-got; !bytes.HasSuffix(req, []byte{0x1B, 0x69, 0x53}) {
+		t.Fatalf("status request not sent: %x", req[len(req)-5:])
+	}
+}

@@ -267,6 +267,18 @@ CREATE TABLE settings (
 	// 3: was a one-off migration to separate ID counters (now part of 1).
 	// Kept as a no-op so databases that ran it keep their version number.
 	``,
+	// 4: print queue for the label printer (picked up by the print helper)
+	`
+CREATE TABLE print_jobs (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	labels     TEXT NOT NULL,
+	status     TEXT NOT NULL DEFAULT 'queued',
+	error      TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX print_jobs_status ON print_jobs(status, id);
+`,
 }
 
 // Backup writes a consistent snapshot of the database to path.

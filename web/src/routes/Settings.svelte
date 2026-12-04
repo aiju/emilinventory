@@ -4,6 +4,8 @@
   import { app, errorToast, toast } from "../lib/state.svelte";
   import { ago } from "../lib/util";
   import { register } from "../lib/webauthn";
+  import { printerState, type PrinterState } from "../lib/printer";
+  import PrinterStatus from "../components/PrinterStatus.svelte";
   import Icon from "../components/Icon.svelte";
 
   interface Settings {
@@ -18,6 +20,7 @@
   let s = $state<Settings | null>(null);
   let newToken = $state<{ name: string; token: string } | null>(null);
   let tokenName = $state("");
+  let printer = $state<PrinterState | null>(null);
 
   async function load() {
     try {
@@ -26,7 +29,10 @@
       errorToast(e);
     }
   }
-  onMount(load);
+  onMount(() => {
+    load();
+    printerState().then((p) => (printer = p)).catch(() => {});
+  });
 
   async function act(fn: () => Promise<unknown>, ok?: string) {
     try {
@@ -210,6 +216,31 @@
           </div>
         {/each}
       </div>
+    </section>
+
+    <section class="section">
+      <h2>Printer</h2>
+      <div style="margin-top: 0.5rem"><PrinterStatus {printer} fallbackNote={false} /></div>
+      <details class="how">
+        <summary>Setting up the print helper</summary>
+        <p class="help small">
+          The print helper runs on an always-on computer at home (e.g. the NAS), picks up print jobs from here and sends
+          them straight to the printer. It only makes outgoing connections.
+        </p>
+        <ol>
+          <li>Give the printer a fixed IP address (a DHCP reservation in the router).</li>
+          <li>Create an access token above, e.g. named <code class="mono">printer</code>.</li>
+          <li>
+            Run on the NAS (details in <code class="mono">docs/PRINTER.md</code>):
+            <code class="mono cmd">emilinventory print-agent -server {location.origin} -token inv_… -printer 192.168.x.y</code>
+          </li>
+        </ol>
+      </details>
+      {#if !printer?.size}
+        <p class="help small" style="margin-top: 0.75rem">
+          If the printer doesn't report its roll, labels are made for the roll chosen below.
+        </p>
+      {/if}
     </section>
 
     <section class="section">

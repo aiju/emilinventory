@@ -18,6 +18,8 @@ import (
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 	"rsc.io/qr"
+
+	"github.com/aiju/emilinventory/internal/ql"
 )
 
 const DPI = 300
@@ -27,25 +29,46 @@ const DPI = 300
 type Size struct {
 	Key      string  `json:"key"`
 	Name     string  `json:"name"`
-	WidthMM  float64 `json:"width_mm"`  // the label (page) size
+	WidthMM  float64 `json:"width_mm"`  // the label as laid out (landscape)
 	HeightMM float64 `json:"height_mm"` //
-	// The printer can't print to the edges; this is the printable area in
-	// dots at 300 dpi (from Brother's QL raster specs), centred on the label.
+	// The printable area in dots at 300 dpi (the printer can't print to the
+	// edges), as laid out: PrintW along WidthMM, PrintH along HeightMM.
 	PrintW int `json:"-"`
 	PrintH int `json:"-"`
 	// Compact labels only show the QR code and the ID.
 	Compact bool `json:"compact"`
+	// The roll as the printer sees it, and whether the layout's width runs
+	// across the tape (otherwise it runs along it and gets rotated).
+	Media  ql.Media `json:"-"`
+	Across bool     `json:"-"`
 
 	PrintWidthMM  float64 `json:"print_width_mm"`
 	PrintHeightMM float64 `json:"print_height_mm"`
 }
 
+// Geometry from Brother's QL raster specs (as tabulated in brother_ql).
 var Sizes = withPrintMM([]Size{
-	{Key: "29x90", Name: "DK-11201 · 29 × 90 mm address labels", WidthMM: 90, HeightMM: 29, PrintW: 991, PrintH: 306},
-	{Key: "62x29", Name: "62 mm continuous (DK-22205/22251), 29 mm long", WidthMM: 62, HeightMM: 29, PrintW: 696, PrintH: 307},
-	{Key: "29x50", Name: "29 mm continuous (DK-22210), 50 mm long", WidthMM: 50, HeightMM: 29, PrintW: 555, PrintH: 306},
-	{Key: "12x30", Name: "12 mm continuous (DK-22214), 30 mm long", WidthMM: 30, HeightMM: 12, PrintW: 319, PrintH: 106, Compact: true},
+	{Key: "29x90", Name: "DK-11201 · 29 × 90 mm die-cut labels", WidthMM: 90, HeightMM: 29, PrintW: 991, PrintH: 306,
+		Media: ql.Media{Type: ql.MediaDieCut, Width: 29, Length: 90, Dots: 306, RightMargin: 6}},
+	{Key: "62x29", Name: "DK-11209 · 62 × 29 mm die-cut labels", WidthMM: 62, HeightMM: 29, PrintW: 696, PrintH: 271,
+		Media: ql.Media{Type: ql.MediaDieCut, Width: 62, Length: 29, Dots: 696, RightMargin: 12}, Across: true},
+	{Key: "62", Name: "62 mm continuous tape (DK-22205)", WidthMM: 62, HeightMM: 29, PrintW: 696, PrintH: 271,
+		Media: ql.Media{Type: ql.MediaContinuous, Width: 62, Dots: 696, RightMargin: 12, FeedMargin: 35}, Across: true},
+	{Key: "29", Name: "29 mm continuous tape (DK-22210)", WidthMM: 50, HeightMM: 29, PrintW: 520, PrintH: 306,
+		Media: ql.Media{Type: ql.MediaContinuous, Width: 29, Dots: 306, RightMargin: 6, FeedMargin: 35}},
+	{Key: "12", Name: "12 mm continuous tape (DK-22214)", WidthMM: 30, HeightMM: 12, PrintW: 283, PrintH: 106, Compact: true,
+		Media: ql.Media{Type: ql.MediaContinuous, Width: 12, Dots: 106, RightMargin: 29, FeedMargin: 35}},
 })
+
+// SizeForMedia finds the label size for the roll a printer reports.
+func SizeForMedia(mediaType byte, width, length int) (Size, bool) {
+	for _, s := range Sizes {
+		if s.Media.Type == mediaType && s.Media.Width == width && (mediaType != ql.MediaDieCut || s.Media.Length == length) {
+			return s, true
+		}
+	}
+	return Size{}, false
+}
 
 func dotsToMM(d int) float64 { return float64(d) / DPI * 25.4 }
 

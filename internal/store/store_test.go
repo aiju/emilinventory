@@ -73,6 +73,20 @@ func TestContainerIDRange(t *testing.T) {
 	}
 }
 
+func TestMissingCounterRepairs(t *testing.T) {
+	s := newStore(t)
+	mk(t, s, KindContainer, "a", nil)
+	mk(t, s, KindItem, "b", nil)
+	if _, err := s.db.Exec("DELETE FROM meta"); err != nil {
+		t.Fatal(err)
+	}
+	c := mk(t, s, KindContainer, "c", nil)
+	i := mk(t, s, KindItem, "d", nil)
+	if c.ID != 10001 || i.ID != 11001 {
+		t.Fatalf("after repair: container %d, item %d", c.ID, i.ID)
+	}
+}
+
 func TestCreateValidation(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()

@@ -11,8 +11,9 @@ already printed on them (EAN/UPC/ISBN…).
 - **Stow** (on a container's page): scan things one after another to put them in that
   container. Unknown barcodes start a new item, pre-filled from Open Library / Google Books /
   Open Food/Products Facts / UPCitemdb. Scanning a container asks before nesting it.
-- **Labels**: QR + ID (+ name) labels for the Brother QL-810W (300 dpi), printed through the
-  system print dialog (AirPrint), or downloaded as PDF/PNG.
+- **Labels**: QR + ID (+ name) labels for the Brother QL-810W, printed directly: a small print
+  helper on the home network (`emilinventory print-agent`, see `docs/PRINTER.md`) sends them to
+  the printer, which reports the loaded roll. Falls back to the system print dialog, PDF or PNG.
 - **History**: every change is kept with who made it (device or Claude), except photos.
 - **Claude**: an MCP server at `/mcp`, with OAuth (passkey login) for claude.ai, the Claude
   apps and Claude Code, or plain bearer tokens.
@@ -27,7 +28,9 @@ internal/oauth      OAuth 2.1 server for MCP clients (PKCE, DCR, client metadata
 internal/mcpserver  MCP tools
 internal/api        JSON API for the web UI
 internal/lookup     public barcode databases
-internal/label      label rendering (PNG/PDF)
+internal/label      label rendering (PNG/PDF) and roll sizes
+internal/ql         Brother QL raster driver (network, status)
+internal/printq     print queue and the print helper
 web/                Svelte frontend, embedded into the binary from web/dist
 nix/module.nix      NixOS module
 ```

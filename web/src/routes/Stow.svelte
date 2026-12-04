@@ -4,7 +4,7 @@
   import IconView from "../components/IconView.svelte";
   import { navigate } from "../lib/router.svelte";
   import { interpret, type ScanResult } from "../lib/scanner";
-  import { printLabels } from "../lib/print";
+  import { printAuto, printDirect, printerState, readiness } from "../lib/printer";
   import { app, errorToast } from "../lib/state.svelte";
   import { tint } from "../lib/tint";
   import { beep, rememberContainer, unlockAudio } from "../lib/util";
@@ -36,10 +36,32 @@
   let logKey = 0;
   let toPrint = $state<number[]>([]);
 
-  function printPending() {
-    const size = app.config!.label_sizes.find((s) => s.key === app.config!.label_size) ?? app.config!.label_sizes[0];
-    printLabels(toPrint, size);
+  async function printPending() {
+    const ids = toPrint;
     toPrint = [];
+    try {
+      const how = await printAuto(ids);
+      if (how === "printer") say(ids.length === 1 ? "Label printed" : `${ids.length} labels printed`, "ok");
+    } catch (e) {
+      toPrint = [...ids, ...toPrint];
+      say(e instanceof Error ? e.message : String(e), "error");
+    }
+  }
+
+  // New items' labels print straight away when the printer is connected;
+  // otherwise they wait for the "Print labels" button (system dialog).
+  async function printNew(it: Item) {
+    const s = await printerState().catch(() => null);
+    if (!readiness(s).ready) {
+      toPrint = [...toPrint, it.id];
+      return;
+    }
+    try {
+      await printDirect([it.id]);
+    } catch (e) {
+      toPrint = [...toPrint, it.id];
+      say(`Label for ${name(it)} didn't print: ${e instanceof Error ? e.message : e}`, "error");
+    }
   }
 
   // Dialogs. While any is open, scanning pauses.
@@ -318,7 +340,7 @@
         say(`Added ${name(it)} (${it.id})`, "ok");
         addLog({ item: it, what: "new" });
         if (target) target.child_count++;
-        if (print) toPrint = [...toPrint, it.id];
+        if (print) printNew(it);
       }}
     />
   </Sheet>
