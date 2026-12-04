@@ -14,8 +14,11 @@ func TestRender(t *testing.T) {
 			t.Fatal(err)
 		}
 		Threshold(img)
-		if img.Bounds().Dx() != mm(sz.WidthMM) {
-			t.Fatalf("width")
+		if img.Bounds().Dx() != sz.PrintW || img.Bounds().Dy() != sz.PrintH {
+			t.Fatalf("%s: size %v", sz.Key, img.Bounds())
+		}
+		if sz.PrintWidthMM >= sz.WidthMM || sz.PrintHeightMM >= sz.HeightMM {
+			t.Fatalf("%s: printable area not inside the label", sz.Key)
 		}
 		if out != "" {
 			b, _ := PNG(img)

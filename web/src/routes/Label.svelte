@@ -47,9 +47,17 @@
   <h1 style="margin-top: 0.4rem">Label</h1>
 
   <div class="preview">
-    <img {src} alt="Label preview" style="aspect-ratio: {size.width_mm} / {size.height_mm}" />
+    <div class="paper" style="aspect-ratio: {size.width_mm} / {size.height_mm}">
+      <img
+        {src}
+        alt="Label preview"
+        style="width: {(100 * size.print_width_mm) / size.width_mm}%; aspect-ratio: {size.print_width_mm} / {size.print_height_mm}"
+      />
+    </div>
   </div>
-  <p class="muted dims">{size.width_mm} × {size.height_mm} mm, 300 dpi</p>
+  <p class="muted dims">
+    {size.width_mm} × {size.height_mm} mm label · printable {size.print_width_mm.toFixed(1)} × {size.print_height_mm.toFixed(1)} mm
+  </p>
 
   <div class="stack" style="margin-top: 1.25rem">
     <label class="field">
@@ -92,14 +100,19 @@
     display: grid;
     place-items: center;
   }
-  .preview img {
+  .paper {
     width: 100%;
     max-width: 30rem;
+    display: grid;
+    place-items: center;
     background: #fff;
     box-shadow:
       0 0 0 1px rgb(0 0 0 / 0.08),
       0 4px 14px rgb(0 0 0 / 0.08);
-    border-radius: 3px;
+    border-radius: 6px;
+  }
+  .paper img {
+    display: block;
     image-rendering: pixelated;
   }
   .dims {

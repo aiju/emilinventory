@@ -27,17 +27,34 @@ const DPI = 300
 type Size struct {
 	Key      string  `json:"key"`
 	Name     string  `json:"name"`
-	WidthMM  float64 `json:"width_mm"`
-	HeightMM float64 `json:"height_mm"`
+	WidthMM  float64 `json:"width_mm"`  // the label (page) size
+	HeightMM float64 `json:"height_mm"` //
+	// The printer can't print to the edges; this is the printable area in
+	// dots at 300 dpi (from Brother's QL raster specs), centred on the label.
+	PrintW int `json:"-"`
+	PrintH int `json:"-"`
 	// Compact labels only show the QR code and the ID.
 	Compact bool `json:"compact"`
+
+	PrintWidthMM  float64 `json:"print_width_mm"`
+	PrintHeightMM float64 `json:"print_height_mm"`
 }
 
-var Sizes = []Size{
-	{Key: "29x90", Name: "DK-11201 · 29 × 90 mm address labels", WidthMM: 90, HeightMM: 29},
-	{Key: "62x29", Name: "62 mm continuous (DK-22205/22251), 29 mm long", WidthMM: 62, HeightMM: 29},
-	{Key: "29x50", Name: "29 mm continuous (DK-22210), 50 mm long", WidthMM: 50, HeightMM: 29},
-	{Key: "12x30", Name: "12 mm continuous (DK-22214), 30 mm long", WidthMM: 30, HeightMM: 12, Compact: true},
+var Sizes = withPrintMM([]Size{
+	{Key: "29x90", Name: "DK-11201 · 29 × 90 mm address labels", WidthMM: 90, HeightMM: 29, PrintW: 991, PrintH: 306},
+	{Key: "62x29", Name: "62 mm continuous (DK-22205/22251), 29 mm long", WidthMM: 62, HeightMM: 29, PrintW: 696, PrintH: 307},
+	{Key: "29x50", Name: "29 mm continuous (DK-22210), 50 mm long", WidthMM: 50, HeightMM: 29, PrintW: 555, PrintH: 306},
+	{Key: "12x30", Name: "12 mm continuous (DK-22214), 30 mm long", WidthMM: 30, HeightMM: 12, PrintW: 319, PrintH: 106, Compact: true},
+})
+
+func dotsToMM(d int) float64 { return float64(d) / DPI * 25.4 }
+
+func withPrintMM(sizes []Size) []Size {
+	for i := range sizes {
+		sizes[i].PrintWidthMM = dotsToMM(sizes[i].PrintW)
+		sizes[i].PrintHeightMM = dotsToMM(sizes[i].PrintH)
+	}
+	return sizes
 }
 
 const DefaultSize = "29x90"
@@ -86,11 +103,13 @@ func face(f *opentype.Font, px float64) font.Face {
 // Render draws a label. Text is black on white, 1 bit.
 func Render(sz Size, qrText string, id int64, name string) (*image.Gray, error) {
 	fontsOnce.Do(loadFonts)
-	w, h := mm(sz.WidthMM), mm(sz.HeightMM)
+	// The image covers the printable area only; the printer's own margins
+	// are blank anyway.
+	w, h := sz.PrintW, sz.PrintH
 	img := image.NewGray(image.Rect(0, 0, w, h))
 	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
 
-	margin := mm(1.5)
+	margin := mm(0.6)
 	code, err := qr.Encode(qrText, qr.M)
 	if err != nil {
 		return nil, err
@@ -253,9 +272,11 @@ func PDF(img *image.Gray, sz Size) []byte {
 	}
 	zw.Close()
 
-	wpt := sz.WidthMM / 25.4 * 72
-	hpt := sz.HeightMM / 25.4 * 72
-	content := fmt.Sprintf("q %.3f 0 0 %.3f 0 0 cm /Im0 Do Q", wpt, hpt)
+	// The page is the whole label; the image sits centred in the printable area.
+	pt := func(mm float64) float64 { return mm / 25.4 * 72 }
+	wpt, hpt := pt(sz.WidthMM), pt(sz.HeightMM)
+	iw, ih := pt(sz.PrintWidthMM), pt(sz.PrintHeightMM)
+	content := fmt.Sprintf("q %.3f 0 0 %.3f %.3f %.3f cm /Im0 Do Q", iw, ih, (wpt-iw)/2, (hpt-ih)/2)
 
 	var out bytes.Buffer
 	var offsets []int

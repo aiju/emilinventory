@@ -45,6 +45,8 @@ export interface LabelSize {
   name: string;
   width_mm: number;
   height_mm: number;
+  print_width_mm: number;
+  print_height_mm: number;
   compact: boolean;
 }
 
