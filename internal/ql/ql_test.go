@@ -3,6 +3,7 @@ package ql
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"io"
 	"net"
 	"testing"
@@ -108,5 +109,21 @@ func TestSilentPrinter(t *testing.T) {
 	}
 	if err := Ping(context.Background(), "127.0.0.1:1"); err == nil {
 		t.Fatal("ping to a closed port succeeded")
+	}
+}
+
+func TestTwoColorTape(t *testing.T) {
+	// Status of a QL-810W with DK-22251 (62 mm black/red) loaded, read over SNMP.
+	raw, _ := hex.DecodeString("8020423439300400" + "00003e0a00002300" + "0000000000000000" + "0081000000000000")
+	s, err := ParseStatus(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.MediaType != MediaContinuous || s.MediaWidth != 62 || !s.TwoColor() || len(s.Errors) != 0 {
+		t.Fatalf("DK-22251: %+v two-colour %v", s, s.TwoColor())
+	}
+	plain, _ := ParseStatus(statusReply(StatusReply, 0, 0, MediaDieCut, 29, 90))
+	if plain.TwoColor() {
+		t.Fatal("DK-11201 taken for two-colour tape")
 	}
 }

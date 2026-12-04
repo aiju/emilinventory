@@ -230,12 +230,9 @@ func QueryStatus(ctx context.Context, addr string) (*Status, error) {
 }
 
 // TwoColor reports whether the loaded tape can print black and red
-// (e.g. DK-22251).
-//
-// TODO: confirm which status byte says so, from the raw status of a
-// QL-810W with DK-22251 and with DK-11201 loaded (printer-status).
+// (e.g. DK-22251). A QL-810W reports 0x81 in byte 25 for DK-22251.
 func (s *Status) TwoColor() bool {
-	return false
+	return len(s.Raw) > 25 && s.Raw[25] == 0x81
 }
 
 // String describes a status reply for logs.
@@ -252,6 +249,9 @@ func (s *Status) String() string {
 		media = fmt.Sprintf("%d×%d mm die-cut", s.MediaWidth, s.MediaLength)
 	case MediaContinuous:
 		media = fmt.Sprintf("%d mm continuous", s.MediaWidth)
+	}
+	if s.TwoColor() {
+		media += " (black/red)"
 	}
 	out := k + ", " + media
 	if len(s.Errors) > 0 {

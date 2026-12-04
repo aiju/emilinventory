@@ -49,3 +49,23 @@ func TestPrintJobs(t *testing.T) {
 		}
 	}
 }
+
+func TestSizeForMedia(t *testing.T) {
+	for _, c := range []struct {
+		mtype    byte
+		w, l     int
+		twoColor bool
+		wantKey  string
+	}{
+		{ql.MediaDieCut, 29, 90, false, "29x90"},
+		{ql.MediaDieCut, 62, 29, false, "62x29"},
+		{ql.MediaContinuous, 62, 0, false, "62"},
+		{ql.MediaContinuous, 62, 0, true, "62red"},
+		{ql.MediaContinuous, 29, 0, false, "29"},
+	} {
+		sz, ok := SizeForMedia(c.mtype, c.w, c.l, c.twoColor)
+		if !ok || sz.Key != c.wantKey {
+			t.Errorf("%#x %dx%d red=%v: got %q", c.mtype, c.w, c.l, c.twoColor, sz.Key)
+		}
+	}
+}
