@@ -122,8 +122,13 @@ func TestTwoColorTape(t *testing.T) {
 	if s.MediaType != MediaContinuous || s.MediaWidth != 62 || !s.TwoColor() || len(s.Errors) != 0 {
 		t.Fatalf("DK-22251: %+v two-colour %v", s, s.TwoColor())
 	}
-	plain, _ := ParseStatus(statusReply(StatusReply, 0, 0, MediaDieCut, 29, 90))
-	if plain.TwoColor() {
-		t.Fatal("DK-11201 taken for two-colour tape")
+	// The same printer with DK-11201 (29x90 die-cut, black only).
+	raw, _ = hex.DecodeString("8020423439300400" + "00001d0b00000100" + "005a000000000000" + "0001000000000000")
+	plain, err := ParseStatus(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.MediaType != MediaDieCut || plain.MediaWidth != 29 || plain.MediaLength != 90 || plain.TwoColor() {
+		t.Fatalf("DK-11201: %+v two-colour %v", plain, plain.TwoColor())
 	}
 }
