@@ -6,13 +6,14 @@ network (here: the Synology NAS). It fetches print jobs from the inventory
 (outgoing HTTPS only, nothing to open in the router), turns them into the
 printer's raster commands and sends them to the printer on TCP port 9100.
 
-If the printer reports which roll is loaded, labels are laid out for it
-automatically; the QL-810W doesn't answer status requests over the network,
-so the roll is taken from **Settings → Labels**. If the printer is out of
-reach, the app falls back to the system print dialog.
+The helper reads the printer's status over SNMP, like Brother's own
+software does (the print port itself never answers): which roll is loaded,
+so labels are laid out for it automatically, and problems like an open
+cover or no labels, which are shown in the app and stop jobs from being
+sent into a stuck printer. SNMP is on by default on Brother printers. If it's
+turned off, the roll is taken from **Settings → Labels** instead.
 
-Between jobs the helper leaves the printer alone: one status request at
-startup, then only a bare connection check every 5 minutes.
+If the printer is out of reach, the app falls back to the system print dialog.
 
 The helper is the normal `emilinventory` program started as
 `emilinventory print-agent`. It doesn't need the web UI or a database.

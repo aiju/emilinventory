@@ -10,7 +10,7 @@
   <span class="dot"></span>
   <div>
     {#if r.ready}
-      <strong>Printer ready</strong>
+      <strong>{r.why ? "Printer needs attention" : "Printer ready"}</strong>
       {#if printer?.size}<span class="dim"> · {printer.size.name} loaded</span>{/if}
       {#if r.why}<div class="small">{r.why}</div>{/if}
     {:else}

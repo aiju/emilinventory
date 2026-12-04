@@ -31,12 +31,23 @@ type Agent struct {
 	// for an occasional check (see printerStatus).
 	status    PrinterStatus
 	checked   time.Time
-	silent    bool // the printer doesn't answer status requests
+	noSNMP    bool // the printer doesn't answer SNMP status requests
+	silent    bool // ... nor status requests on the print port
 	askedOnce bool
 }
 
-// How often to check on the printer when idle.
-const printerCheckEvery = 5 * time.Minute
+// How often to check on the printer when idle: status over SNMP is cheap
+// (it's what Brother's own software polls); without it, only a bare
+// connection check, and rarely.
+const (
+	snmpCheckEvery    = time.Minute
+	printerCheckEvery = 5 * time.Minute
+)
+
+func toPrinterStatus(s *ql.Status) PrinterStatus {
+	return PrinterStatus{Reachable: true, Known: true, MediaType: s.MediaType, MediaWidth: s.MediaWidth,
+		MediaLength: s.MediaLength, Errors: s.Errors}
+}
 
 func (a *Agent) Run(ctx context.Context) error {
 	if a.HTTP == nil {
@@ -96,12 +107,29 @@ func (a *Agent) Run(ctx context.Context) error {
 // never answer status requests; those only get a bare connection check, so
 // the helper doesn't pester them with unanswered requests all day.
 func (a *Agent) printerStatus(ctx context.Context) PrinterStatus {
-	if !a.checked.IsZero() && time.Since(a.checked) < printerCheckEvery {
+	every := printerCheckEvery
+	if !a.noSNMP {
+		every = snmpCheckEvery
+	}
+	if !a.checked.IsZero() && time.Since(a.checked) < every {
 		return a.status
 	}
 	a.checked = time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	if !a.noSNMP {
+		s, err := ql.SNMPStatus(ctx, a.Printer)
+		if err == nil {
+			if !a.askedOnce {
+				log.Printf("printer status via SNMP: %s", s)
+				a.askedOnce = true
+			}
+			a.status = toPrinterStatus(s)
+			return a.status
+		}
+		log.Printf("no printer status over SNMP (%v); falling back to the print port", err)
+		a.noSNMP = true
+	}
 	if a.silent {
 		if err := ql.Ping(ctx, a.Printer); err != nil {
 			a.status = PrinterStatus{Error: fmt.Sprintf("can't reach the printer at %s: %v", a.Printer, err)}
@@ -186,15 +214,42 @@ func (a *Agent) print(ctx context.Context, job *JobForAgent) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(30+10*len(imgs))*time.Second)
 	defer cancel()
+	if !a.noSNMP {
+		if s, err := ql.SNMPStatus(ctx, a.Printer); err == nil {
+			a.status = toPrinterStatus(s)
+			if len(s.Errors) > 0 {
+				return fmt.Errorf("printer reports: %s", strings.Join(s.Errors, ", "))
+			}
+		}
+	}
 	log.Printf("job %d: sending %d label(s) for %s to %s", job.ID, len(imgs), sz.Key, a.Printer)
 	// A printer that never answers gets the job without waiting for replies.
-	st, err := ql.Print(ctx, a.Printer, data, len(imgs), ql.Options{Plain: a.silent, Logf: func(f string, args ...any) {
+	st, err := ql.Print(ctx, a.Printer, data, len(imgs), ql.Options{Plain: a.silent || !a.noSNMP, Logf: func(f string, args ...any) {
 		log.Printf("job %d: "+f, append([]any{job.ID}, args...)...)
 	}})
-	if err == nil && !a.silent && (st == nil || st.StatusType != ql.StatusCompleted) {
+	if err != nil {
+		return err
+	}
+	if !a.noSNMP {
+		// Give the printer a moment, then see whether it ran into trouble.
+		select {
+		case <-time.After(time.Duration(2+len(imgs)) * time.Second):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if s, err := ql.SNMPStatus(ctx, a.Printer); err == nil {
+			a.status = toPrinterStatus(s)
+			log.Printf("job %d: printer status: %s", job.ID, s)
+			if len(s.Errors) > 0 {
+				return fmt.Errorf("printer reports: %s", strings.Join(s.Errors, ", "))
+			}
+		}
+		return nil
+	}
+	if !a.silent && (st == nil || st.StatusType != ql.StatusCompleted) {
 		log.Printf("job %d: sent, but the printer didn't confirm printing", job.ID)
 	}
-	return err
+	return nil
 }
 
 func (a *Agent) report(ctx context.Context, id int64, msg string) error {

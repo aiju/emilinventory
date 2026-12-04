@@ -152,10 +152,14 @@ func printTest(args []string) error {
 	}
 	ctx := context.Background()
 
-	log.Printf("asking %s for its status…", *printer)
-	st, err := ql.QueryStatus(ctx, *printer)
+	log.Printf("asking %s for its status over SNMP…", *printer)
+	st, err := ql.SNMPStatus(ctx, *printer)
+	viaSNMP := err == nil
 	if err != nil {
-		return fmt.Errorf("can't reach the printer: %w", err)
+		log.Printf("no SNMP status (%v); asking on the print port…", err)
+		if st, err = ql.QueryStatus(ctx, *printer); err != nil {
+			return fmt.Errorf("can't reach the printer: %w", err)
+		}
 	}
 	var sz label.Size
 	if st == nil {
@@ -189,9 +193,26 @@ func printTest(args []string) error {
 	if err != nil {
 		return err
 	}
-	res, err := ql.Print(ctx, *printer, job, 1, ql.Options{Plain: *plain, Logf: log.Printf})
+	if viaSNMP && len(st.Errors) > 0 {
+		return fmt.Errorf("the printer reports a problem, not printing: %s", strings.Join(st.Errors, ", "))
+	}
+	// With SNMP the outcome is checked there; the print port stays silent.
+	res, err := ql.Print(ctx, *printer, job, 1, ql.Options{Plain: *plain || viaSNMP, Logf: log.Printf})
 	if err != nil {
 		return err
+	}
+	if viaSNMP {
+		time.Sleep(3 * time.Second)
+		after, err := ql.SNMPStatus(ctx, *printer)
+		switch {
+		case err != nil:
+			log.Printf("sent; couldn't read the status afterwards: %v", err)
+		case len(after.Errors) > 0:
+			return fmt.Errorf("the printer reports: %s", strings.Join(after.Errors, ", "))
+		default:
+			log.Printf("sent; the printer reports no problems (%s)", after)
+		}
+		return nil
 	}
 	switch {
 	case *plain:
