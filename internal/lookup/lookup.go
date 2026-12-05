@@ -25,7 +25,8 @@ type Result struct {
 	Description string `json:"description,omitempty"`
 	ImageURL    string `json:"image_url,omitempty"`
 
-	// For books, the description is put together in finish() from these,
+	// For books, finish() puts the name in quotes after "Book" and builds the
+	// description from these,
 	// so that authors can come from a different source than the rest.
 	authors []string
 	details []string // publisher, year, pages, …
@@ -66,9 +67,10 @@ func (r *Result) finish() {
 	if !r.isBook {
 		return
 	}
-	by := "Book"
+	r.Name = `Book "` + r.Name + `"`
+	by := ""
 	if len(r.authors) > 0 {
-		by = "Book by " + strings.Join(r.authors, ", ")
+		by = "by " + strings.Join(r.authors, ", ")
 	}
 	r.Description = joinNonEmpty(" · ", append([]string{by}, r.details...)...)
 }
@@ -103,7 +105,7 @@ func New(s *store.Store) *Client {
 	}
 }
 
-const cacheVersion = "v2:"
+const cacheVersion = "v3:"
 
 type cached struct {
 	Result *Result `json:"result"`
