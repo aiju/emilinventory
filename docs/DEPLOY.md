@@ -48,7 +48,8 @@ networking.firewall.allowedTCPPorts = [ 8080 ];  # only if the proxy is outside 
    **volume** (disk image) or **virtiofs** share is fine; a **9p** share is
    not (risk of corruption).
 5. **Outbound HTTPS from the guest** (all optional features, but expected):
-   barcode lookups (openlibrary.org, www.googleapis.com,
+   barcode lookups (openlibrary.org, www.googleapis.com, api.openbd.jp,
+   ndlsearch.ndl.go.jp,
    world.openfoodfacts.org and its sister sites, api.upcitemdb.com), product
    pictures from arbitrary image hosts, and OAuth client metadata documents
    from claude.ai.
