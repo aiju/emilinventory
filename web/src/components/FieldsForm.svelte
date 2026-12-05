@@ -87,7 +87,6 @@
           oninput={(e) => (values[f.key] = e.currentTarget.value)}
           onkeydown={key}
         />
-        {#if f.hint}<span class="hint">{f.hint}</span>{/if}
       {:else}
         <input
           class="input"
@@ -136,12 +135,6 @@
 <style>
   .count {
     max-width: 7rem;
-  }
-  .hint {
-    display: block;
-    font-size: 0.8rem;
-    color: var(--muted);
-    margin-top: 0.25rem;
   }
   .lbl {
     display: block;
