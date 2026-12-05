@@ -327,7 +327,9 @@ func spa(files fs.FS) http.Handler {
 				fileServer.ServeHTTP(w, r)
 				return
 			}
-			if strings.HasPrefix(p, "assets/") || strings.HasPrefix(p, "api/") {
+			// Missing files (anything with an extension, like favicon.ico)
+			// are a 404, not the app: only app routes get index.html.
+			if strings.HasPrefix(p, "assets/") || strings.HasPrefix(p, "api/") || path.Ext(p) != "" {
 				http.NotFound(w, r)
 				return
 			}
