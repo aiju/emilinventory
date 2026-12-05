@@ -120,6 +120,7 @@ func loadFonts() {
 	if medium, err = opentype.Parse(gomedium.TTF); err != nil {
 		panic(err)
 	}
+	loadCJK()
 }
 
 func face(f *opentype.Font, px float64) font.Face {
@@ -206,7 +207,7 @@ func RenderPlanes(sz Size, qrText string, id int64, name string) (Planes, error)
 	if !sz.Compact && strings.TrimSpace(name) != "" {
 		avail := h - 2*margin - blockH - spacing
 		for px := float64(h) * 0.16; px >= float64(h)*0.08; px *= 0.92 {
-			f := face(medium, px)
+			f := nameFontFace(px)
 			maxLines := avail / f.Metrics().Height.Ceil()
 			if maxLines < 1 {
 				continue
@@ -307,30 +308,35 @@ func fitFace(f *opentype.Font, text string, px float64, width int) font.Face {
 	}
 }
 
-// wrap breaks text into at most maxLines lines; ok is false if it had to truncate.
+// wrap breaks text into at most maxLines lines; ok is false if it had to
+// truncate. Lines break at spaces and between CJK characters.
 func wrap(f font.Face, text string, width, maxLines int) ([]string, bool) {
-	words := strings.Fields(text)
+	segs := segments(text)
+	fits := func(s string) bool { return font.MeasureString(f, s).Ceil() <= width }
 	var lines []string
 	cur := ""
-	for i := 0; i < len(words); i++ {
-		w := words[i]
-		try := w
+	for i := 0; i < len(segs); i++ {
+		sg := segs[i]
+		try := sg.text
 		if cur != "" {
-			try = cur + " " + w
+			if sg.spaceBefore {
+				try = cur + " " + sg.text
+			} else {
+				try = cur + sg.text
+			}
 		}
-		if font.MeasureString(f, try).Ceil() <= width {
+		if fits(try) {
 			cur = try
 			continue
 		}
 		if cur == "" {
-			// single word too long: hard-break it
-			cut := len(w)
-			for cut > 1 && font.MeasureString(f, w[:cut]).Ceil() > width {
-				cut--
+			// a single word too long for a line: hard-break it
+			head, rest := hardBreak(f, sg.text, width)
+			lines = append(lines, head)
+			if rest != "" {
+				segs[i] = segment{text: rest}
+				i--
 			}
-			lines = append(lines, w[:cut])
-			words[i] = w[cut:]
-			i--
 		} else {
 			lines = append(lines, cur)
 			cur = ""

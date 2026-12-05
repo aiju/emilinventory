@@ -17,6 +17,13 @@
     in
     {
       packages = forAll (pkgs: rec {
+        # Fallback font for Chinese/Japanese/Korean names on labels: just the
+        # one file the server uses (the whole package is much bigger).
+        label-font-cjk = pkgs.runCommand "noto-sans-cjk-medium" { } ''
+          mkdir -p $out
+          cp ${pkgs.noto-fonts-cjk-sans-static}/share/fonts/opentype/noto-cjk/NotoSansCJK-Medium.ttc $out/
+        '';
+
         web = pkgs.buildNpmPackage {
           pname = "emilinventory-web";
           inherit version;
@@ -47,6 +54,7 @@
             "-s"
             "-w"
             "-X main.version=${version}"
+            "-X github.com/aiju/emilinventory/internal/label.defaultCJKFont=${label-font-cjk}/NotoSansCJK-Medium.ttc"
           ];
           env.CGO_ENABLED = 0;
           meta.mainProgram = "emilinventory";
@@ -61,6 +69,12 @@
         printer-helper = emilinventory.overrideAttrs (old: {
           pname = "inventory-printer";
           subPackages = [ "cmd/inventory-printer" ];
+          # The helper gets finished label images from the server: no fonts needed.
+          ldflags = [
+            "-s"
+            "-w"
+            "-X main.version=${version}"
+          ];
           preBuild = "";
           doCheck = false;
           # Cross builds land in bin/<os>_<arch>/; always put it in bin/.

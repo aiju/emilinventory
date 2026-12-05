@@ -52,6 +52,10 @@ one at any time. For frontend work, run `npm run dev` in `web/` (it proxies to t
 
 Tests: `go test ./...` and `cd web && npm run check`.
 
+Labels draw Chinese/Japanese/Korean names with Noto Sans CJK. The Nix build
+sets that up; with a plain `go build`, point `EMILINV_LABEL_FONT_CJK` at a
+static (non-variable) CJK font, e.g. `NotoSansCJK-Medium.ttc`.
+
 ## Deployment (NixOS)
 
 ```nix
