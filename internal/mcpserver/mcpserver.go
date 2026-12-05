@@ -35,7 +35,20 @@ The most common question is "where is my X?": use search_items (it matches parts
 When adding things, put them in a container if the user says where they are (search for the container first). Keep names short and recognisable, and put details in description or notes. Every change is recorded in the item's history with you as the author, so don't hesitate to fix mistakes.`
 
 func (s *Server) Handler() http.Handler {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "emilinventory", Version: s.Version}, &mcp.ServerOptions{
+	base := strings.TrimRight(s.BaseURL, "/")
+	srv := mcp.NewServer(&mcp.Implementation{
+		Name:       "emilinventory",
+		Title:      "Inventory",
+		Version:    s.Version,
+		WebsiteURL: base,
+		// Clients that show an icon for the connector would otherwise guess
+		// one from the domain (and may end up with aiju.de's).
+		Icons: []mcp.Icon{
+			{Source: base + "/favicon.svg", MIMEType: "image/svg+xml", Sizes: []string{"any"}},
+			{Source: base + "/icon-192.png", MIMEType: "image/png", Sizes: []string{"192x192"}},
+			{Source: base + "/favicon-32.png", MIMEType: "image/png", Sizes: []string{"32x32"}},
+		},
+	}, &mcp.ServerOptions{
 		Instructions: instructions,
 	})
 	s.addTools(srv)
@@ -47,7 +60,6 @@ func (s *Server) Handler() http.Handler {
 		// the Host against our configured address instead.
 		DisableLocalhostProtection: true,
 	})
-	base := strings.TrimRight(s.BaseURL, "/")
 	return s.checkHost(auth.RequireBearerToken(s.verify, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL:    base + "/.well-known/oauth-protected-resource/mcp",
 		AllowMissingExpiration: true,
