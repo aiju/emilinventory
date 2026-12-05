@@ -408,3 +408,20 @@ func TestReopenKeepsData(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestQuantityField(t *testing.T) {
+	f, _ := FieldByKey("quantity")
+	for _, c := range []struct {
+		in   any
+		want any
+		ok   bool
+	}{
+		{3.0, 3.0, true}, {"12", 12.0, true}, {" ", nil, true}, {nil, nil, true}, {0.0, 0.0, true},
+		{2.5, nil, false}, {-1.0, nil, false}, {"lots", nil, false}, {true, nil, false},
+	} {
+		got, err := normalizeField(f, c.in)
+		if (err == nil) != c.ok || got != c.want {
+			t.Errorf("%#v: got %#v, %v", c.in, got, err)
+		}
+	}
+}

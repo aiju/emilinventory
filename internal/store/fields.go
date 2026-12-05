@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,7 +17,8 @@ const (
 	FieldText     FieldType = "text"     // single line
 	FieldLongText FieldType = "longtext" // multi line
 	FieldNumber   FieldType = "number"
-	FieldIcon     FieldType = "icon" // a single emoji or character (or two)
+	FieldIcon     FieldType = "icon"  // a single emoji or character (or two)
+	FieldCount    FieldType = "count" // a whole number ≥ 0
 )
 
 // Field describes one user-editable item field.
@@ -38,6 +40,8 @@ var Fields = []Field{
 	{Key: "name", Label: "Name", Type: FieldText, Required: true, Searchable: true},
 	{Key: "icon", Label: "Icon", Type: FieldIcon,
 		Hint: "An emoji or a character, e.g. 🔧 or 台 (stored as text:🔧)"},
+	{Key: "quantity", Label: "Quantity", Type: FieldCount,
+		Hint: "How many there are; leave empty for a single thing"},
 	{Key: "description", Label: "Description", Type: FieldLongText, Searchable: true,
 		Hint: "What it is"},
 	{Key: "notes", Label: "Notes", Type: FieldLongText, Searchable: true,
@@ -84,6 +88,32 @@ func normalizeField(f Field, v any) (any, error) {
 			return nil, nil
 		}
 		return normalizeIcon(s)
+	case FieldCount:
+		var n float64
+		switch x := v.(type) {
+		case float64:
+			n = x
+		case int:
+			n = float64(x)
+		case int64:
+			n = float64(x)
+		case string:
+			x = strings.TrimSpace(x)
+			if x == "" {
+				return nil, nil
+			}
+			i, err := strconv.Atoi(x)
+			if err != nil {
+				return nil, invalidf("%s must be a whole number", strings.ToLower(f.Label))
+			}
+			n = float64(i)
+		default:
+			return nil, invalidf("%s must be a whole number", strings.ToLower(f.Label))
+		}
+		if n != math.Trunc(n) || n < 0 || n > 1e6 {
+			return nil, invalidf("%s must be a whole number from 0 to 1000000", strings.ToLower(f.Label))
+		}
+		return n, nil
 	case FieldNumber:
 		switch n := v.(type) {
 		case float64:

@@ -308,6 +308,17 @@ label.field > span {
   color: var(--tile-ink, var(--tn-ink));
 }
 
+/* "×3" after a name */
+.qty {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82em;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 0.3em;
+  white-space: nowrap;
+}
+
 .id-chip {
   display: inline-block;
   font-family: var(--mono);

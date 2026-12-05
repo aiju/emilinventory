@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { name, type Item } from "../lib/api";
+  import { name, quantity, type Item } from "../lib/api";
   import type { Tree } from "../lib/tree.svelte";
   import { tint } from "../lib/tint";
   import Icon from "./Icon.svelte";
@@ -36,6 +36,7 @@
       <IconView {item} size="sm" />
     </span>
     <span class="name">{name(item)}</span>
+    {#if quantity(item) !== null}<span class="qty">×{quantity(item)}</span>{/if}
     {#if isContainer}<span class="count">{item.child_count}</span>{/if}
   </a>
   <span class="id">{item.id}</span>

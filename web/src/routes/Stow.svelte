@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, ApiError, name, pathString, type BarcodeResult, type Item } from "../lib/api";
+  import { api, ApiError, name, pathString, quantity, type BarcodeResult, type Item } from "../lib/api";
   import IconView from "../components/IconView.svelte";
   import { navigate } from "../lib/router.svelte";
   import { interpret, type ScanResult } from "../lib/scanner";
@@ -231,6 +231,7 @@
               <span class="tag {e.what}">{e.what === "new" ? "New" : e.what === "moved" ? "Moved" : "Here"}</span>
               <a class="ename" href="/i/{e.item.id}">
                 {name(e.item)}
+                {#if quantity(e.item) !== null}<span class="qty">×{quantity(e.item)}</span>{/if}
                 {#if e.what === "moved"}<span class="muted"> from {e.from ?? "no location"}</span>{/if}
               </a>
               <span class="id-chip">{e.item.id}</span>

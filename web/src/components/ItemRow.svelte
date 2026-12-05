@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { name, pathString, thumb, type Item } from "../lib/api";
+  import { name, pathString, quantity, thumb, type Item } from "../lib/api";
   import { tint } from "../lib/tint";
   import IconView from "./IconView.svelte";
 
@@ -31,6 +31,7 @@
   <div class="text">
     <div class="name">
       {name(item)}
+      {#if quantity(item) !== null}<span class="qty">×{quantity(item)}</span>{/if}
       {#if isContainer}<span class="count">{item.child_count}</span>{/if}
     </div>
     {#if showPath}

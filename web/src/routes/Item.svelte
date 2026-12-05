@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, ApiError, name, type Item } from "../lib/api";
+  import { api, ApiError, name, quantity, type Item } from "../lib/api";
   import { iconOf, parseIcon } from "../lib/icon";
   import IconView from "../components/IconView.svelte";
   import { navigate } from "../lib/router.svelte";
@@ -46,10 +46,50 @@
 
   onMount(() => {
     load();
-    return () => (document.title = "Inventory");
+    return () => {
+      document.title = "Inventory";
+      saveQty();
+    };
   });
 
-  function startEdit() {
+  // The +/− buttons change the number on screen at once and save after a
+  // short pause, so a few taps make one history entry rather than several.
+  let pendingQty = $state<number | null>(null);
+  let qtyTimer: ReturnType<typeof setTimeout> | undefined;
+  let qtySaving: Promise<void> | null = null;
+  const shownQty = $derived(pendingQty ?? (item ? quantity(item) : null));
+
+  function bump(d: number) {
+    const n = Math.max(0, (shownQty ?? 0) + d);
+    pendingQty = n;
+    clearTimeout(qtyTimer);
+    qtyTimer = setTimeout(saveQty, 800);
+  }
+
+  async function saveQty() {
+    clearTimeout(qtyTimer);
+    while (qtySaving) await qtySaving;
+    const n = pendingQty;
+    if (!item || n === null) return;
+    if (n === quantity(item)) {
+      pendingQty = null;
+      return;
+    }
+    qtySaving = (async () => {
+      try {
+        item = await api.update(item!.id, { fields: { quantity: n }, expect_rev: item!.rev });
+      } catch (e) {
+        errorToast(e);
+        if (pendingQty === n) pendingQty = null;
+      }
+    })();
+    await qtySaving;
+    qtySaving = null;
+    if (pendingQty === n) pendingQty = null;
+  }
+
+  async function startEdit() {
+    await saveQty();
     if (!item) return;
     values = { ...item.fields };
     barcodes = (item.barcodes ?? []).map((b) => b.code);
@@ -157,6 +197,7 @@
             <span class="emoji" class:wide={heroIcon.wide}><IconView {item} size="lg" /></span>
           {/if}
           {name(item)}
+          {#if shownQty !== null}<span class="qty">×{shownQty}</span>{/if}
         </h1>
         <p class="kind">
           {#if isContainer}
@@ -202,7 +243,18 @@
       {/if}
 
       {#each fields.filter((f) => f.key !== "name" && f.type !== "icon") as f (f.key)}
-        {#if text(item.fields[f.key])}
+        {#if f.key === "quantity"}
+          {#if shownQty !== null}
+            <div class="section prop">
+              <h2>{f.label}</h2>
+              <div class="stepper">
+                <button class="btn icon" aria-label="One fewer" disabled={shownQty <= 0 || !!item.deleted_at} onclick={() => bump(-1)}>−</button>
+                <span class="n">{shownQty}</span>
+                <button class="btn icon" aria-label="One more" disabled={!!item.deleted_at} onclick={() => bump(1)}>+</button>
+              </div>
+            </div>
+          {/if}
+        {:else if text(item.fields[f.key])}
           <div class="section prop">
             <h2>{f.label}</h2>
             <p class="value">{text(item.fields[f.key])}</p>
@@ -321,6 +373,27 @@
   .title .emoji.wide {
     width: auto;
     padding: 0 0.45rem;
+  }
+  .stepper {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+  }
+  .stepper .btn {
+    font-size: 1.3rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    justify-content: center;
+  }
+  .stepper .n {
+    min-width: 3ch;
+    text-align: center;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 1.25rem;
+    font-weight: 600;
   }
   .kind {
     display: flex;

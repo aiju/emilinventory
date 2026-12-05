@@ -124,7 +124,15 @@ func line(it *store.Item) string {
 	if it.IsContainer() {
 		kind = fmt.Sprintf(" [container, %d inside]", it.ChildCount)
 	}
-	return fmt.Sprintf("%d · %s%s — %s", it.ID, it.Name(), kind, where(it))
+	return fmt.Sprintf("%d · %s%s — %s", it.ID, nameQty(it), kind, where(it))
+}
+
+// nameQty is the name with the quantity, if there is one: "AA batteries ×12".
+func nameQty(it *store.Item) string {
+	if n, ok := it.Quantity(); ok {
+		return fmt.Sprintf("%s ×%d", it.Name(), n)
+	}
+	return it.Name()
 }
 
 func lines(items []*store.Item) string {
@@ -178,7 +186,7 @@ func (s *Server) detail(ctx context.Context, it *store.Item) (string, error) {
 			if k.IsContainer() {
 				kind = fmt.Sprintf(" [container, %d inside]", k.ChildCount)
 			}
-			fmt.Fprintf(&b, "  %d · %s%s\n", k.ID, k.Name(), kind)
+			fmt.Fprintf(&b, "  %d · %s%s\n", k.ID, nameQty(k), kind)
 		}
 	}
 	return b.String(), nil

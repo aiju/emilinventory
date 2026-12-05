@@ -66,6 +66,12 @@ func (it *Item) Name() string {
 	return s
 }
 
+// Quantity returns how many of the thing there are, if that's recorded.
+func (it *Item) Quantity() (int, bool) {
+	n, ok := it.Fields["quantity"].(float64)
+	return int(n), ok
+}
+
 func (it *Item) IsContainer() bool { return it.Kind == KindContainer }
 
 // PathString renders the location like "Garage › Shelf 2".

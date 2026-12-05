@@ -34,7 +34,7 @@ export interface Item {
 export interface Field {
   key: string;
   label: string;
-  type: "text" | "longtext" | "number" | "icon";
+  type: "text" | "longtext" | "number" | "count" | "icon";
   required?: boolean;
   searchable?: boolean;
   hint?: string;
@@ -173,6 +173,12 @@ export const api = {
 
 export function name(it: { fields: Record<string, unknown> }): string {
   return (it.fields.name as string) ?? "";
+}
+
+/** How many there are, if recorded (several of the same thing). */
+export function quantity(it: { fields: Record<string, unknown> }): number | null {
+  const q = it.fields.quantity;
+  return typeof q === "number" ? q : null;
 }
 
 export function pathString(it: Item): string {

@@ -75,6 +75,19 @@
           autocomplete="off"
           autocapitalize="sentences"
         />
+      {:else if f.type === "count"}
+        <input
+          class="input count"
+          type="number"
+          inputmode="numeric"
+          min="0"
+          step="1"
+          placeholder="—"
+          value={(values[f.key] as number | undefined) ?? ""}
+          oninput={(e) => (values[f.key] = e.currentTarget.value)}
+          onkeydown={key}
+        />
+        {#if f.hint}<span class="hint">{f.hint}</span>{/if}
       {:else}
         <input
           class="input"
@@ -121,6 +134,15 @@
 </div>
 
 <style>
+  .count {
+    max-width: 7rem;
+  }
+  .hint {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-top: 0.25rem;
+  }
   .lbl {
     display: block;
     font-size: 0.82rem;
