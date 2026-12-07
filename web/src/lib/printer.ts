@@ -39,8 +39,8 @@ interface Job {
 }
 
 /** Sends labels to the printer and waits until they're printed (or failed). */
-export async function printDirect(ids: number[], withName = true): Promise<void> {
-  let job = await request<Job>("POST", "/api/print", { ids, with_name: withName });
+export async function printDirect(ids: number[], withName = true, half = false): Promise<void> {
+  let job = await request<Job>("POST", "/api/print", { ids, with_name: withName, half });
   const until = Date.now() + 60_000;
   while (job.status === "queued" || job.status === "printing") {
     if (Date.now() > until) throw new Error("The printer is taking too long; check it.");

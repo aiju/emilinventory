@@ -7,7 +7,7 @@ import type { LabelSize } from "./api";
  * printer's unprintable border, so nothing is cut off or pushed onto an
  * extra page.
  */
-export async function printLabels(ids: number[], size: LabelSize, withName = true) {
+export async function printLabels(ids: number[], size: LabelSize, withName = true, half = false) {
   document.getElementById("print-root")?.remove();
   document.getElementById("print-style")?.remove();
 
@@ -33,7 +33,7 @@ export async function printLabels(ids: number[], size: LabelSize, withName = tru
   root.id = "print-root";
   const imgs = ids.map((id) => {
     const img = document.createElement("img");
-    img.src = `/api/items/${id}/label.png?size=${size.key}${withName ? "" : "&name=0"}`;
+    img.src = `/api/items/${id}/label.png?size=${size.key}${withName ? "" : "&name=0"}${half ? "&half=1" : ""}`;
     img.alt = "";
     root.append(img);
     return img;

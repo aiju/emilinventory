@@ -43,6 +43,10 @@ type Size struct {
 	Across bool     `json:"-"`
 	// Two-colour (black/red) tape: the ID is printed in red.
 	TwoColor bool `json:"two_color"`
+	// Long die-cut labels can be printed on one half only, to be cut in
+	// half for small things; see Half.
+	Halvable bool `json:"halvable"`
+	half     bool
 
 	PrintWidthMM  float64 `json:"print_width_mm"`
 	PrintHeightMM float64 `json:"print_height_mm"`
@@ -51,7 +55,7 @@ type Size struct {
 // Geometry from Brother's QL raster specs (as tabulated in brother_ql).
 var Sizes = withPrintMM([]Size{
 	{Key: "29x90", Name: "DK-11201 · 29 × 90 mm die-cut labels", WidthMM: 90, HeightMM: 29, PrintW: 991, PrintH: 306,
-		Media: ql.Media{Type: ql.MediaDieCut, Width: 29, Length: 90, Dots: 306, RightMargin: 6}},
+		Media: ql.Media{Type: ql.MediaDieCut, Width: 29, Length: 90, Dots: 306, RightMargin: 6}, Halvable: true},
 	{Key: "62x29", Name: "DK-11209 · 62 × 29 mm die-cut labels", WidthMM: 62, HeightMM: 29, PrintW: 696, PrintH: 271,
 		Media: ql.Media{Type: ql.MediaDieCut, Width: 62, Length: 29, Dots: 696, RightMargin: 12}, Across: true},
 	// 62 mm continuous: a large label (62 × 100 mm) with a big QR code and ID,
@@ -151,21 +155,68 @@ func Render(sz Size, qrText string, id int64, name string) (*image.Gray, error) 
 	return p.Black, nil
 }
 
+// Half returns the size for printing on one half of the label only (if the
+// size allows it): the image still covers the whole printable area, so it
+// prints on the same roll, but the label is laid out in one half, with
+// small marks where to cut.
+func (sz Size) Half() Size {
+	if sz.Halvable {
+		sz.half = true
+	}
+	return sz
+}
+
+// renderHalf lays out a label in the first half of sz.
+func renderHalf(sz Size, qrText string, id int64, name string) (Planes, error) {
+	physW := mm(sz.WidthMM)
+	border := (physW - sz.PrintW) / 2 // the unprintable border at each end
+	cut := physW/2 - border           // the middle, in printable coordinates
+	hs := sz
+	hs.half = false
+	hs.PrintW = cut - border // the same blank border on both sides of the half
+	part, err := render(hs, qrText, id, name, true)
+	if err != nil {
+		return Planes{}, err
+	}
+	p := Planes{Black: blank(sz.PrintW, sz.PrintH)}
+	draw.Draw(p.Black, part.Black.Bounds(), part.Black, image.Point{}, draw.Src)
+	if part.Red != nil {
+		p.Red = blank(sz.PrintW, sz.PrintH)
+		draw.Draw(p.Red, part.Red.Bounds(), part.Red, image.Point{}, draw.Src)
+	}
+	// Cut marks at the edges.
+	tick := mm(1.5)
+	for _, r := range []image.Rectangle{image.Rect(cut-1, 0, cut+1, tick), image.Rect(cut-1, sz.PrintH-tick, cut+1, sz.PrintH)} {
+		draw.Draw(p.Black, r, image.Black, image.Point{}, draw.Src)
+	}
+	return p, nil
+}
+
+func blank(w, h int) *image.Gray {
+	img := image.NewGray(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	return img
+}
+
 // RenderPlanes draws a label covering the printable area (the printer's
 // own margins are blank anyway). On two-colour tape the ID is red; the QR
 // code always stays black, since scanners read red on white poorly.
 func RenderPlanes(sz Size, qrText string, id int64, name string) (Planes, error) {
+	if sz.half {
+		return renderHalf(sz, qrText, id, name)
+	}
+	return render(sz, qrText, id, name, false)
+}
+
+// render lays out a label in sz's printable area. Narrow labels (about as
+// wide as tall) get a smaller QR code, leaving room for the text.
+func render(sz Size, qrText string, id int64, name string, narrow bool) (Planes, error) {
 	fontsOnce.Do(loadFonts)
 	w, h := sz.PrintW, sz.PrintH
-	newPlane := func() *image.Gray {
-		img := image.NewGray(image.Rect(0, 0, w, h))
-		draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
-		return img
-	}
-	p := Planes{Black: newPlane()}
+	p := Planes{Black: blank(w, h)}
 	accent := p.Black
 	if sz.TwoColor {
-		p.Red = newPlane()
+		p.Red = blank(w, h)
 		accent = p.Red
 	}
 	img := p.Black
@@ -178,7 +229,7 @@ func RenderPlanes(sz Size, qrText string, id int64, name string) (Planes, error)
 	// QR code: as big as the label height allows, with a 2 module quiet
 	// zone; on tall labels at most ~45% of the width, leaving room for text.
 	qrSide := h - 2*margin
-	if h > mm(40) && qrSide > w*45/100 {
+	if (h > mm(40) || narrow) && qrSide > w*45/100 {
 		qrSide = w * 45 / 100
 	}
 	modules := code.Size + 4

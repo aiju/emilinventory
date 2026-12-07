@@ -143,6 +143,7 @@ func (s *Server) handleEnqueue(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		IDs      []int64 `json:"ids"`
 		WithName *bool   `json:"with_name"`
+		Half     bool    `json:"half"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad request")
@@ -168,7 +169,7 @@ func (s *Server) handleEnqueue(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "no item "+strconv.FormatInt(id, 10))
 			return
 		}
-		labels = append(labels, store.PrintLabel{ItemID: id, WithName: withName})
+		labels = append(labels, store.PrintLabel{ItemID: id, WithName: withName, Half: req.Half})
 	}
 	job, err := s.Store.EnqueuePrint(r.Context(), labels)
 	if err != nil {
@@ -280,7 +281,12 @@ func (s *Server) sendJob(w http.ResponseWriter, r *http.Request, job *store.Prin
 		if l.WithName {
 			name = it.Name()
 		}
-		planes, err := label.RenderPlanes(*sz, label.QRText(s.BaseURL, it.ID), it.ID, name)
+		lsz := *sz
+		if l.Half {
+			// Still sent as the full label size: the helper only needs the roll.
+			lsz = lsz.Half()
+		}
+		planes, err := label.RenderPlanes(lsz, label.QRText(s.BaseURL, it.ID), it.ID, name)
 		if err != nil {
 			fail(err.Error())
 			return

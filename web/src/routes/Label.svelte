@@ -14,6 +14,22 @@
   let printer = $state<PrinterState | null>(null);
   let checked = $state(false);
   let withName = $state(true);
+  // Half labels: remembered, since they tend to come in batches of small things.
+  const HALF_KEY = "label-half";
+  let halfPref = $state(loadHalf());
+  function loadHalf(): boolean {
+    try {
+      return localStorage.getItem(HALF_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  function setHalf(v: boolean) {
+    halfPref = v;
+    try {
+      localStorage.setItem(HALF_KEY, v ? "1" : "0");
+    } catch {}
+  }
   let busy = $state(false);
   // Only used when the printer doesn't tell us which roll is loaded.
   let sizeKey = $state(app.config!.label_size);
@@ -22,7 +38,8 @@
   const size = $derived(
     printer?.size ?? app.config!.label_sizes.find((s) => s.key === sizeKey) ?? app.config!.label_sizes[0],
   );
-  const q = $derived(`size=${size.key}${withName ? "" : "&name=0"}`);
+  const half = $derived(halfPref && size.halvable);
+  const q = $derived(`size=${size.key}${withName ? "" : "&name=0"}${half ? "&half=1" : ""}`);
   const then = router.route.query.get("then");
 
   onMount(() => {
@@ -48,10 +65,10 @@
     busy = true;
     try {
       if (ready.ready) {
-        await printDirect([id], withName);
+        await printDirect([id], withName, half);
         toast("Printed", "ok");
       } else {
-        await printLabels([id], effectiveSize(printer), withName);
+        await printLabels([id], effectiveSize(printer), withName, half);
       }
       if (then) navigate(then, { replace: true });
     } catch (e) {
@@ -107,6 +124,12 @@
         <input type="checkbox" bind:checked={withName} /> Include the name
       </label>
     {/if}
+    {#if size.halvable}
+      <label class="check">
+        <input type="checkbox" checked={halfPref} onchange={(e) => setHalf(e.currentTarget.checked)} /> Half size, for small things
+        <span class="muted small">(cut the label in half)</span>
+      </label>
+    {/if}
   </div>
 
   <div class="row" style="margin-top: 1.5rem; flex-wrap: wrap">
@@ -115,7 +138,7 @@
     </button>
     <div class="spacer"></div>
     {#if ready.ready}
-      <button class="btn ghost small" onclick={() => printLabels([id], size, withName)}>System dialog</button>
+      <button class="btn ghost small" onclick={() => printLabels([id], size, withName, half)}>System dialog</button>
     {/if}
     <a class="btn ghost small" href="/api/items/{id}/label.pdf?{q}" target="_blank" data-native>PDF</a>
     <a class="btn ghost small" href="/api/items/{id}/label.png?{q}" download="label-{id}.png" data-native>PNG</a>
@@ -157,6 +180,9 @@
     align-items: center;
     gap: 0.5rem;
     cursor: pointer;
+  }
+  .check .small {
+    font-size: 0.85rem;
   }
   .check input {
     width: 18px;

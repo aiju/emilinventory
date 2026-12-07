@@ -12,6 +12,7 @@ import (
 type PrintLabel struct {
 	ItemID   int64 `json:"item_id"`
 	WithName bool  `json:"with_name"`
+	Half     bool  `json:"half,omitempty"` // on one half of the label (if the roll allows)
 }
 
 type PrintJob struct {

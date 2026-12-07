@@ -48,6 +48,8 @@ export interface LabelSize {
   print_width_mm: number;
   print_height_mm: number;
   compact: boolean;
+  /** Can be printed on one half of the label only (to cut in half). */
+  halvable: boolean;
 }
 
 export interface Config {

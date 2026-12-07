@@ -438,6 +438,9 @@ func (a *API) renderLabel(w http.ResponseWriter, r *http.Request) (*label.Size, 
 			sz = s
 		}
 	}
+	if r.URL.Query().Get("half") == "1" {
+		sz = sz.Half()
+	}
 	name := it.Name()
 	if r.URL.Query().Get("name") == "0" {
 		name = ""
